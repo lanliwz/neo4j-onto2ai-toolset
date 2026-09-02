@@ -14,6 +14,12 @@ This is the canonical environment-variable contract for Onto2AI Engineer runtime
 - `NEO4J_STAGING_DB_NAME`
 - Default: `stagingdb`
 
+### Ontology Sources (optional)
+- `ONTOLOGY_ROOT_PATH`: URI-mirrored ontology cache root.
+- `ONTOLOGY_CATALOG_PATH`: OASIS XML catalog for a local ontology release
+  checkout. Exact ontology IRIs and contained resource IRIs resolve to the
+  catalog file before the loader falls back to `ONTOLOGY_ROOT_PATH`.
+
 ### LLM Selection
 - `LLM_MODEL_NAME`
 - Recommended values:

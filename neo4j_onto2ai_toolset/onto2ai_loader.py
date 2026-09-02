@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -10,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from rdflib import Graph, Namespace, OWL
+from rdflib import Graph, Namespace, OWL, RDF, URIRef
 from rdflib.plugins.sparql import prepareQuery
 from rdflib_neo4j import HANDLE_VOCAB_URI_STRATEGY, Neo4jStore, Neo4jStoreConfig
 
@@ -30,6 +31,7 @@ from neo4j_onto2ai_toolset.onto2ai_core.property_materializer import (
 logger = logging.getLogger("onto2ai-engineer")
 
 DCTERMS = Namespace("http://purl.org/dc/terms/")
+HISTORY_VERSION = 2
 
 # TOP SPEC / DOMAINS
 FIBO_SPEC = "https://spec.edmcouncil.org/fibo/ontology/MetadataFIBO/FIBOSpecification"
@@ -84,12 +86,12 @@ def _resolve_history_path(path_value: str | None) -> Path:
 
 def _read_history(path: Path) -> dict[str, Any]:
     if not path.exists():
-        return {"version": 1, "runs": []}
+        return {"version": HISTORY_VERSION, "runs": []}
     with path.open("r", encoding="utf-8") as f:
         data = json.load(f)
     if "runs" not in data or not isinstance(data["runs"], list):
         raise ValueError(f"Invalid history file format: {path}")
-    data.setdefault("version", 1)
+    data["version"] = max(int(data.get("version", 1)), HISTORY_VERSION)
     return data
 
 
@@ -123,6 +125,167 @@ def _resolve_selection(preset: str | None, uris: list[str] | None) -> list[str]:
     raise ValueError("No ontology selection provided. Use --uri <ontology_iri> or --preset <preset>.")
 
 
+def _rdf_bytes(rdf_data: Any) -> bytes:
+    if isinstance(rdf_data, bytes):
+        return rdf_data
+    return str(rdf_data).encode("utf-8")
+
+
+def _record_source_document(
+    documents: dict[str, dict[str, Any]] | None,
+    uri: str,
+    rdf_data: Any,
+) -> None:
+    if documents is None:
+        return
+    content = _rdf_bytes(rdf_data)
+    documents[uri] = {
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "byte_count": len(content),
+    }
+
+
+def _record_ontology_metadata(
+    graph: Graph,
+    metadata: dict[str, dict[str, list[str]]] | None,
+) -> None:
+    if metadata is None:
+        return
+    for ontology in graph.subjects(RDF.type, OWL.Ontology):
+        ontology_uri = str(ontology)
+        entry = metadata.setdefault(
+            ontology_uri,
+            {"version_iris": [], "version_info": [], "modified": []},
+        )
+        values_by_key = {
+            "version_iris": graph.objects(ontology, OWL.versionIRI),
+            "version_info": graph.objects(ontology, OWL.versionInfo),
+            "modified": graph.objects(ontology, DCTERMS.modified),
+        }
+        for key, values in values_by_key.items():
+            entry[key] = sorted(set(entry[key]) | {str(value) for value in values})
+
+
+def _content_fingerprint(documents: dict[str, dict[str, Any]]) -> str | None:
+    if not documents:
+        return None
+    digest = hashlib.sha256()
+    for uri, document in sorted(documents.items()):
+        digest.update(uri.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(document["sha256"].encode("ascii"))
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def _detect_source_version(
+    metadata: dict[str, dict[str, list[str]]],
+) -> tuple[str | None, str]:
+    version_iris = sorted(
+        {
+            value
+            for entry in metadata.values()
+            for value in entry.get("version_iris", [])
+            if value
+        }
+    )
+    fibo_marker = "/fibo/ontology/"
+    fibo_channels = set()
+    for version_iri in version_iris:
+        if fibo_marker not in version_iri:
+            continue
+        tail = version_iri.split(fibo_marker, 1)[1].strip("/")
+        parts = tail.split("/")
+        if len(parts) >= 2 and parts[0] in {"master", "production", "release"}:
+            fibo_channels.add("/".join(parts[:2]))
+    if len(fibo_channels) == 1:
+        return next(iter(fibo_channels)), "owl:versionIRI"
+
+    version_info = sorted(
+        {
+            value
+            for entry in metadata.values()
+            for value in entry.get("version_info", [])
+            if value
+        }
+    )
+    if len(version_info) == 1:
+        return version_info[0], "owl:versionInfo"
+    return None, "undetected"
+
+
+def _build_source_provenance(
+    *,
+    selection: list[str],
+    selection_preset: str | None,
+    documents: dict[str, dict[str, Any]],
+    ontology_metadata: dict[str, dict[str, list[str]]],
+    source_version: str | None,
+    source_commit: str | None,
+) -> dict[str, Any]:
+    detected_version, detected_from = _detect_source_version(ontology_metadata)
+    effective_version = source_version or detected_version or "unknown"
+    source_family = (
+        "FIBO"
+        if any("spec.edmcouncil.org/fibo/ontology" in iri for iri in selection)
+        else "ontology"
+    )
+    relevant_metadata = {
+        uri: entry
+        for uri, entry in ontology_metadata.items()
+        if source_family != "FIBO" or "spec.edmcouncil.org/fibo/ontology" in uri
+    }
+    modified_values = sorted(
+        value
+        for entry in relevant_metadata.values()
+        for value in entry.get("modified", [])
+        if value
+    )
+    return {
+        "source_family": source_family,
+        "selection_preset": selection_preset,
+        "source_version": effective_version,
+        "source_version_origin": "operator" if source_version else detected_from,
+        "source_commit": source_commit,
+        "rolling_version": effective_version in {"master/latest", "production/latest"},
+        "latest_source_modified": modified_values[-1] if modified_values else None,
+        "content_sha256": _content_fingerprint(documents),
+        "source_document_count": len(documents),
+        "source_ontology_count": len(ontology_metadata),
+    }
+
+
+def _persist_load_provenance(run_record: dict[str, Any]) -> None:
+    source = run_record["source"]
+    properties = {
+        "runId": run_record["run_id"],
+        "loadedAt": run_record["ended_at"],
+        "status": run_record["status"],
+        "sourceFamily": source["source_family"],
+        "selectionPreset": source.get("selection_preset"),
+        "sourceVersion": source["source_version"],
+        "sourceVersionOrigin": source["source_version_origin"],
+        "sourceCommit": source.get("source_commit"),
+        "rollingVersion": source["rolling_version"],
+        "latestSourceModified": source.get("latest_source_modified"),
+        "contentSha256": source.get("content_sha256"),
+        "sourceDocumentCount": source["source_document_count"],
+        "sourceOntologyCount": source["source_ontology_count"],
+        "loadedOntologyCount": run_record["loaded_ontology_count"],
+        "rootIris": run_record["selection"]["root_iris"],
+    }
+    properties = {key: value for key, value in properties.items() if value is not None}
+    semanticdb.execute_cypher(
+        """
+        MERGE (load:Onto2AILoadProvenance {runId: $run_id})
+        SET load += $properties
+        RETURN load.runId AS run_id
+        """,
+        {"run_id": run_record["run_id"], "properties": properties},
+        name="persist_ontology_load_provenance",
+    )
+
+
 def load_ontology_with_imports(
     graph: Graph,
     uri: str,
@@ -131,6 +294,7 @@ def load_ontology_with_imports(
     imported_set: set[str] | None = None,
     processed_set: set[str] | None = None,
     failed_uris: list[dict[str, str]] | None = None,
+    source_documents: dict[str, dict[str, Any]] | None = None,
     local_files_only: bool = False,
 ) -> None:
     """Load an ontology and recursively load owl:imports."""
@@ -175,6 +339,7 @@ def load_ontology_with_imports(
             failed_uris.append({"uri": uri_str, "stage": "parse", "error": str(parse_error)})
         return
 
+    _record_source_document(source_documents, uri_str, rdf_data)
     loaded_imports.add(uri_str)
 
     for _, _, imported_uri in graph.triples((None, OWL.imports, None)):
@@ -185,6 +350,7 @@ def load_ontology_with_imports(
             imported_set=loaded_imports,
             processed_set=processed_imports,
             failed_uris=failed_uris,
+            source_documents=source_documents,
             local_files_only=local_files_only,
         )
 
@@ -197,6 +363,7 @@ def discover_and_load_parts(
     imported_set: set[str] | None = None,
     processed_set: set[str] | None = None,
     failed_uris: list[dict[str, str]] | None = None,
+    source_documents: dict[str, dict[str, Any]] | None = None,
     local_files_only: bool = False,
 ) -> None:
     """Load ontology and recursively discover all dcterms:hasPart ontologies."""
@@ -211,6 +378,7 @@ def discover_and_load_parts(
         imported_set=loaded_imports,
         processed_set=processed_imports,
         failed_uris=failed_uris,
+        source_documents=source_documents,
         local_files_only=local_files_only,
     )
 
@@ -235,8 +403,22 @@ def discover_and_load_parts(
                     imported_set=loaded_imports,
                     processed_set=processed_imports,
                     failed_uris=failed_uris,
+                    source_documents=source_documents,
                     local_files_only=local_files_only,
                 )
+
+
+def _neo4j_compatible_triples(graph: Graph):
+    """Yield triples representable by rdflib-neo4j's RDF-to-LPG mapping."""
+    for subject, predicate, obj in graph:
+        if predicate == RDF.type and not isinstance(obj, URIRef):
+            logger.warning(
+                "Skipping rdf:type assertion with anonymous or non-URI object for %s: %s",
+                subject,
+                obj,
+            )
+            continue
+        yield subject, predicate, obj
 
 
 def load_neo4j_db(
@@ -247,6 +429,8 @@ def load_neo4j_db(
     imported_set: set[str] | None = None,
     processed_set: set[str] | None = None,
     failed_uris: list[dict[str, str]] | None = None,
+    source_documents: dict[str, dict[str, Any]] | None = None,
+    ontology_metadata: dict[str, dict[str, list[str]]] | None = None,
     local_files_only: bool = False,
 ) -> None:
     """Load one ontology URI (plus imports/parts) into Neo4j RDF store."""
@@ -259,6 +443,7 @@ def load_neo4j_db(
             imported_set=imported_set,
             processed_set=processed_set,
             failed_uris=failed_uris,
+            source_documents=source_documents,
             local_files_only=local_files_only,
         )
     else:
@@ -269,6 +454,7 @@ def load_neo4j_db(
             imported_set=imported_set,
             processed_set=processed_set,
             failed_uris=failed_uris,
+            source_documents=source_documents,
             local_files_only=local_files_only,
         )
 
@@ -280,8 +466,10 @@ def load_neo4j_db(
         logger.warning("Skipping Neo4j write because no triples were loaded for: %s", onto_uri)
         return
 
+    _record_ontology_metadata(discovery_graph, ontology_metadata)
+
     neo4j_rdf_graph = Graph(store=Neo4jStore(config=_build_store_config()))
-    for triple in discovery_graph:
+    for triple in _neo4j_compatible_triples(discovery_graph):
         neo4j_rdf_graph.add(triple)
     neo4j_rdf_graph.close(True)
 
@@ -319,6 +507,9 @@ def execute_loader_run(
     history_path: Path,
     reloaded_from_run_id: str | None = None,
     local_files_only: bool = False,
+    selection_preset: str | None = None,
+    source_version: str | None = None,
+    source_commit: str | None = None,
 ) -> dict[str, Any]:
     """Run ontology loader and persist a detailed history record."""
     neo4j_model = get_neo4j_model_config()
@@ -326,6 +517,8 @@ def execute_loader_run(
     loaded_uris: set[str] = set()
     processed_uris: set[str] = set()
     failed_uris: list[dict[str, str]] = []
+    source_documents: dict[str, dict[str, Any]] = {}
+    ontology_metadata: dict[str, dict[str, list[str]]] = {}
 
     run_id = uuid4().hex[:12]
     started_at = _utc_now()
@@ -377,6 +570,8 @@ def execute_loader_run(
                 imported_set=loaded_uris,
                 processed_set=processed_uris,
                 failed_uris=failed_uris,
+                source_documents=source_documents,
+                ontology_metadata=ontology_metadata,
                 local_files_only=local_files_only,
             )
         phase_timings["load_seconds"] = round(time.perf_counter() - t1, 3)
@@ -421,6 +616,25 @@ def execute_loader_run(
         run_record["failed_ontology_uris"] = failed_uris
         run_record["failed_ontology_count"] = len(failed_uris)
 
+        run_record["source"] = _build_source_provenance(
+            selection=selection,
+            selection_preset=selection_preset,
+            documents=source_documents,
+            ontology_metadata=ontology_metadata,
+            source_version=source_version,
+            source_commit=source_commit,
+        )
+
+        if run_record["status"] in {"success", "partial_success"}:
+            try:
+                _persist_load_provenance(run_record)
+            except Exception as exc:  # noqa: BLE001
+                run_record["status"] = "failed"
+                run_record["error"] = f"Failed to persist load provenance: {exc}"
+                logger.exception("Failed to persist ontology load provenance")
+                _append_history(history_path, run_record)
+                raise
+
         _append_history(history_path, run_record)
 
     return run_record
@@ -452,6 +666,14 @@ def _print_load_summary(run: dict[str, Any], history_path: Path) -> None:
 
     print(f"Loaded ontology IRIs: {run.get('loaded_ontology_count', 0)}")
     print(f"Failed ontology IRIs: {run.get('failed_ontology_count', 0)}")
+    source = run.get("source", {})
+    print(
+        "Source: "
+        f"{source.get('source_family', 'unknown')} "
+        f"version={source.get('source_version', 'unknown')} "
+        f"commit={source.get('source_commit') or 'not recorded'}"
+    )
+    print(f"Source content SHA-256: {source.get('content_sha256') or 'not available'}")
     print(f"History file: {history_path}")
 
 
@@ -478,6 +700,14 @@ def _print_run_detail(run: dict[str, Any], *, include_iris: bool) -> None:
 
     print(f"Loaded ontology count: {run.get('loaded_ontology_count', 0)}")
     print(f"Failed ontology count: {run.get('failed_ontology_count', 0)}")
+    source = run.get("source", {})
+    print(
+        "Source provenance: "
+        f"family={source.get('source_family', 'unknown')}, "
+        f"version={source.get('source_version', 'unknown')}, "
+        f"commit={source.get('source_commit') or 'not recorded'}, "
+        f"content_sha256={source.get('content_sha256') or 'not available'}"
+    )
 
     if include_iris:
         print("Loaded ontology IRIs:")
@@ -563,6 +793,9 @@ def _cmd_reload(
         history_path=history_path,
         reloaded_from_run_id=run_id,
         local_files_only=effective_local_only,
+        selection_preset=prior_run.get("source", {}).get("selection_preset"),
+        source_version=prior_run.get("source", {}).get("source_version"),
+        source_commit=prior_run.get("source", {}).get("source_commit"),
     )
     _print_load_summary(run, history_path)
     return 0
@@ -625,6 +858,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--local-files-only",
         action="store_true",
         help="Load using local ontology files only (never fetch from the internet).",
+    )
+    load_parser.add_argument(
+        "--source-version",
+        default=None,
+        help=(
+            "Immutable upstream release or snapshot identifier. When omitted, "
+            "the loader detects a version channel from RDF metadata."
+        ),
+    )
+    load_parser.add_argument(
+        "--source-commit",
+        default=None,
+        help="Upstream source commit hash associated with the ontology content.",
     )
 
     history_parser = subparsers.add_parser("history", help="Show load history and loaded ontology IRIs")
@@ -697,6 +943,8 @@ def main(argv: list[str] | None = None) -> int:
     do_cleanup = getattr(args, "cleanup", True)
     print_loaded_iris = getattr(args, "print_loaded_iris", False)
     local_files_only = getattr(args, "local_files_only", False)
+    source_version = getattr(args, "source_version", None)
+    source_commit = getattr(args, "source_commit", None)
 
     selection = _resolve_selection(preset, uris)
 
@@ -709,6 +957,9 @@ def main(argv: list[str] | None = None) -> int:
         do_cleanup=do_cleanup,
         history_path=history_path,
         local_files_only=local_files_only,
+        selection_preset=preset if not uris else None,
+        source_version=source_version,
+        source_commit=source_commit,
     )
     _print_load_summary(run, history_path)
 

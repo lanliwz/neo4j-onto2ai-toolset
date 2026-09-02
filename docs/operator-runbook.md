@@ -20,10 +20,21 @@ Use when baseline ontology content must be refreshed.
 `load` resets the configured target database by default. Keep `--no-reset` for additive loading; use `--reset` only after confirming the target database and intentionally replacing its contents.
 
 Related commands:
-- Load default FIBO domain slice: `python -m neo4j_onto2ai_toolset.onto2ai_loader load --preset default-domains --no-reset`
+- Load default FIBO domain slice with immutable provenance: `python -m neo4j_onto2ai_toolset.onto2ai_loader load --preset default-domains --no-reset --source-version <fibo_release> --source-commit <upstream_commit>`
 - List history: `python -m neo4j_onto2ai_toolset.onto2ai_loader history --limit 10`
 - Reload prior run: `python -m neo4j_onto2ai_toolset.onto2ai_loader reload --run-id <run_id> --source loaded`
 - Reload local-only (no network fetch): `python -m neo4j_onto2ai_toolset.onto2ai_loader reload --run-id <run_id> --source loaded --local-files-only`
+
+Each successful load writes an `Onto2AILoadProvenance` node containing the
+run ID, source version and commit, rolling-version flag, source timestamps,
+document counts, root IRIs, and exact-content SHA-256. Verify the latest load:
+
+```cypher
+MATCH (load:Onto2AILoadProvenance)
+RETURN load
+ORDER BY load.loadedAt DESC
+LIMIT 1
+```
 
 ### Schema Interrogation
 Use MCP tools:

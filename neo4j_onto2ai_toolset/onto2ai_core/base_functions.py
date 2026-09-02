@@ -1,7 +1,9 @@
 import logging
 import os
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse
+from xml.etree import ElementTree
 
 import requests
 from dotenv import load_dotenv
@@ -12,8 +14,38 @@ _DEFAULT_ONTO_ROOT = Path(__file__).resolve().parents[2] / "resource" / "ontolog
 ONTO_ROOT = os.getenv("ONTOLOGY_ROOT_PATH") or str(_DEFAULT_ONTO_ROOT)
 
 
+@lru_cache(maxsize=8)
+def _read_ontology_catalog(catalog_path: str) -> dict[str, str]:
+    path = Path(catalog_path).expanduser().resolve()
+    root = ElementTree.parse(path).getroot()
+    mappings = {}
+    for entry in root.findall(".//{*}uri"):
+        name = (entry.get("name") or "").strip()
+        target = (entry.get("uri") or "").strip()
+        if name and target:
+            mappings[name.rstrip("/")] = str((path.parent / target).resolve())
+    return mappings
+
+
+def _catalog_file_path(url: str) -> str | None:
+    catalog_path = os.getenv("ONTOLOGY_CATALOG_PATH", "").strip()
+    if not catalog_path:
+        return None
+
+    mappings = _read_ontology_catalog(catalog_path)
+    candidate = url.split("#", 1)[0].rstrip("/")
+    while candidate:
+        mapped_path = mappings.get(candidate)
+        if mapped_path:
+            return mapped_path
+        if "/" not in candidate:
+            break
+        candidate = candidate.rsplit("/", 1)[0]
+    return None
+
+
 def get_rdf_data(url, ext=".rdf", local_only=False):
-    file_path = url_to_filepath(url, ext)
+    file_path = _catalog_file_path(url) or url_to_filepath(url, ext)
     if not os.path.exists(file_path):
         if local_only:
             raise FileNotFoundError(

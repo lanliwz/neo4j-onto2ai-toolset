@@ -45,6 +45,11 @@ Useful loader operations:
 # load the default FIBO domain slice explicitly
 python -m neo4j_onto2ai_toolset.onto2ai_loader load --preset default-domains --no-reset
 
+# recommended: pin the upstream FIBO provenance for reproducible deployments
+python -m neo4j_onto2ai_toolset.onto2ai_loader load \
+  --preset default-domains --no-reset \
+  --source-version <fibo_release> --source-commit <upstream_commit>
+
 # list recent load runs
 python -m neo4j_onto2ai_toolset.onto2ai_loader history --limit 10
 
@@ -57,6 +62,11 @@ python -m neo4j_onto2ai_toolset.onto2ai_loader reload --run-id <run_id> --source
 # first-time local-only load (no internet fetch)
 python -m neo4j_onto2ai_toolset.onto2ai_loader load --uri <ontology_iri> --local-files-only --no-reset
 ```
+
+Successful loads create an `Onto2AILoadProvenance` node in the target Neo4j
+database. If no source version is supplied, the loader detects the RDF version
+channel, such as `master/latest`, and always computes a fingerprint of the
+exact documents loaded.
 
 ## 5. Start MCP Server
 ```bash

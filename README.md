@@ -135,9 +135,21 @@ python -m neo4j_onto2ai_toolset.onto2ai_loader load --uri <ontology_iri> --no-re
 
 # or load a known preset, such as the default FIBO domain slice
 python -m neo4j_onto2ai_toolset.onto2ai_loader load --preset default-domains --no-reset
+
+# for a reproducible FIBO load, record the immutable upstream release and commit
+python -m neo4j_onto2ai_toolset.onto2ai_loader load \
+  --preset default-domains --no-reset \
+  --source-version <fibo_release> --source-commit <upstream_commit>
 ```
 
 The loader requires an explicit ontology URI or preset. `load` resets the configured target database by default, so use `--no-reset` unless a clean replacement was explicitly requested and the target database has been confirmed. You can use it to bring well-known ontologies into the graph-backed workbench, inspect them, and prepare them for subset extraction and downstream ontology design.
+
+Every successful load records an `Onto2AILoadProvenance` node in the target
+database and the same source metadata in loader history. The record includes
+the selected preset, detected or supplied source version, optional upstream
+commit, newest RDF modification timestamp, document count, and a deterministic
+SHA-256 fingerprint of the exact source documents. A rolling FIBO
+`master/latest` load is identified as rolling even when no override is given.
 
 ### Packaging
 Build the core toolset from the repository root:
