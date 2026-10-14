@@ -62,6 +62,55 @@ class OntologyLoaderTests(unittest.TestCase):
         self.assertEqual(failed[0]["uri"], missing_iri)
         self.assertEqual(failed[0]["stage"], "fetch")
 
+    def test_load_ontology_records_definition_and_extension_documents(self):
+        base_iri = "http://example.com/model/"
+        extension_iri = "http://example.com/extension/"
+        class_iri = f"{base_iri}Account"
+        parent_iri = f"{base_iri}Resource"
+        documents = {
+            base_iri: f"""
+                @prefix owl: <http://www.w3.org/2002/07/owl#> .
+                <{base_iri}> a owl:Ontology ; owl:imports <{extension_iri}> .
+                <{class_iri}> a owl:Class .
+            """,
+            extension_iri: f"""
+                @prefix owl: <http://www.w3.org/2002/07/owl#> .
+                @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+                <{extension_iri}> a owl:Ontology .
+                <{class_iri}> a owl:Class ; rdfs:subClassOf <{parent_iri}> .
+            """,
+        }
+        original_get_rdf_data = onto2ai_loader.get_rdf_data
+        onto2ai_loader.get_rdf_data = lambda uri, local_only=False: documents[uri]
+        try:
+            graph = Graph()
+            entity_provenance = {}
+            relationship_provenance = {}
+            onto2ai_loader.load_ontology_with_imports(
+                graph,
+                base_iri,
+                format="turtle",
+                imported_set=set(),
+                processed_set=set(),
+                source_documents={},
+                entity_provenance=entity_provenance,
+                relationship_provenance=relationship_provenance,
+            )
+        finally:
+            onto2ai_loader.get_rdf_data = original_get_rdf_data
+
+        self.assertEqual(
+            entity_provenance[class_iri]["source_documents"],
+            {base_iri, extension_iri},
+        )
+        self.assertEqual(entity_provenance[class_iri]["defined_in"], {base_iri})
+        self.assertEqual(
+            relationship_provenance[
+                (class_iri, "rdfs__subClassOf", parent_iri)
+            ],
+            {extension_iri},
+        )
+
     def test_get_rdf_data_raises_when_local_file_is_missing(self):
         original_root = base_functions.ONTO_ROOT
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -228,6 +277,65 @@ class OntologyLoaderTests(unittest.TestCase):
         self.assertEqual(params["properties"]["sourceCommit"], "abc123")
         self.assertEqual(name, "persist_ontology_load_provenance")
 
+    def test_persist_hybrid_provenance_writes_documents_entities_and_relationships(self):
+        class FakeDatabase:
+            def __init__(self):
+                self.calls = []
+
+            def execute_cypher(self, query, params=None, *, name=None):
+                self.calls.append((query, params, name))
+
+        original_semanticdb = onto2ai_loader.semanticdb
+        fake_database = FakeDatabase()
+        onto2ai_loader.semanticdb = fake_database
+        try:
+            counts = onto2ai_loader._persist_hybrid_provenance(
+                {
+                    "http://example.com/model/": {
+                        "sha256": "a" * 64,
+                        "byte_count": 42,
+                        "local_path": "/tmp/model.rdf",
+                        "ontology_iris": ["http://example.com/model/"],
+                    }
+                },
+                {
+                    "http://example.com/model/Account": {
+                        "source_documents": {
+                            "http://example.com/model/",
+                            "http://example.com/extension/",
+                        },
+                        "defined_in": {"http://example.com/model/"},
+                    }
+                },
+                {
+                    (
+                        "http://example.com/model/Account",
+                        "rdfs__subClassOf",
+                        "http://example.com/model/Resource",
+                    ): {"http://example.com/extension/"}
+                },
+            )
+        finally:
+            onto2ai_loader.semanticdb = original_semanticdb
+
+        self.assertEqual(
+            [name for _, _, name in fake_database.calls],
+            [
+                "persist_source_documents",
+                "persist_entity_source_provenance",
+                "persist_relationship_source_provenance",
+            ],
+        )
+        entity_row = fake_database.calls[1][1]["rows"][0]
+        self.assertEqual(entity_row["definedIn"], ["http://example.com/model/"])
+        self.assertEqual(
+            entity_row["extendedBy"], ["http://example.com/extension/"]
+        )
+        self.assertEqual(
+            counts,
+            {"document_count": 1, "entity_count": 1, "relationship_count": 1},
+        )
+
     def test_load_neo4j_db_skips_store_write_when_root_fails(self):
         original_load_ontology = onto2ai_loader.load_ontology_with_imports
         root_iri = "http://example.com/root"
@@ -242,6 +350,8 @@ class OntologyLoaderTests(unittest.TestCase):
             processed_set=None,
             failed_uris=None,
             source_documents=None,
+            entity_provenance=None,
+            relationship_provenance=None,
             local_files_only=False,
         ):
             if processed_set is not None:
@@ -304,6 +414,8 @@ class OntologyLoaderTests(unittest.TestCase):
             failed_uris=None,
             source_documents=None,
             ontology_metadata=None,
+            entity_provenance=None,
+            relationship_provenance=None,
             local_files_only=False,
         ):
             if processed_set is not None:

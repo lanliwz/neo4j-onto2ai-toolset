@@ -4,6 +4,7 @@ Schema API endpoints for the Onto2AI Modeller.
 import os
 import logging
 import json
+import re
 from typing import List, Optional, Dict, Any
 from functools import lru_cache
 from pathlib import Path
@@ -207,6 +208,12 @@ def _format_llm_error_message(exc: Exception, model_name: str) -> str:
 
 def _map_pydantic_attr_type(raw_type: Any) -> str:
     value = str(raw_type or "str").strip()
+    if "|" in value:
+        return " | ".join(
+            _map_pydantic_attr_type(part.strip())
+            for part in value.split("|")
+            if part.strip()
+        )
     norm = value.lower().replace(" ", "").replace("_", "")
     if norm.startswith("xsd:"):
         norm = norm[4:]
@@ -233,10 +240,11 @@ def _map_pydantic_attr_type(raw_type: Any) -> str:
     if norm in primitive_map:
         return primitive_map[norm]
 
-    if value.islower() and " " not in value and "_" not in value:
-        return value
-
-    tokens = [t for t in str(value).replace(":", " ").replace("_", " ").split() if t]
+    tokens = [
+        token
+        for token in re.split(r"[^A-Za-z0-9]+", value)
+        if token
+    ]
     return "".join(token[:1].upper() + token[1:] for token in tokens) or "str"
 
 
@@ -551,6 +559,7 @@ def results_to_uml_data(results: List[Dict[str, Any]], query: Optional[str] = No
                 attr = {
                     "name": rel_type,
                     "type": display_type,
+                    "uri": rel.get("uri"),
                     "cardinality": cardinality,
                     "definition": rel.get("skos__definition"),
                     "unique": bool(rel.get("unique")),
@@ -566,6 +575,10 @@ def results_to_uml_data(results: List[Dict[str, Any]], query: Optional[str] = No
                     attr = {
                         "name": rel_type,
                         "type": tgt_label,
+                        "uri": rel.get("uri"),
+                        "targetKey": tgt_id,
+                        "targetUri": tgt.get("uri"),
+                        "rangeKind": rel.get("range_kind"),
                         "cardinality": cardinality,
                         "definition": rel.get("skos__definition"),
                         "kind": "association",
@@ -576,12 +589,29 @@ def results_to_uml_data(results: List[Dict[str, Any]], query: Optional[str] = No
                     attributes_by_class[src_id].append(attr)
                     link_key = (src_id, tgt_id, rel_type)
                     if link_key not in seen_links:
+                        relationship_properties = _decode_relationship_property_metadata(
+                            rel.get("relationship_properties_json")
+                        )
                         links.append({
                             "from": src_id,
                             "to": tgt_id,
                             "relationship": rel_type,
+                            "relationshipLabel": rel_type + (
+                                "\n{" + ", ".join(
+                                    item.get("name", "property")
+                                    for item in relationship_properties
+                                ) + "}"
+                                if relationship_properties else ""
+                            ),
                             "uri": rel.get("uri"),
-                            "definition": rel.get("skos__definition")
+                            "definition": rel.get("skos__definition"),
+                            "properties": dict(rel),
+                            "relationshipProperties": relationship_properties,
+                            "applicationMaterialized": bool(
+                                rel.get("application_materialized")
+                            ),
+                            "materializedFrom": rel.get("materialized_from"),
+                            "materializedPath": rel.get("materialized_path") or [],
                         })
                         seen_links.add(link_key)
 
@@ -599,12 +629,29 @@ def results_to_uml_data(results: List[Dict[str, Any]], query: Optional[str] = No
                     rel_type = r_in.get("_rel_type") or r_in.get("type") or "relates_to"
                     link_key = (source_id, src_id, rel_type)
                     if link_key not in seen_links:
+                        relationship_properties = _decode_relationship_property_metadata(
+                            r_in.get("relationship_properties_json")
+                        )
                         links.append({
                             "from": source_id,
                             "to": src_id,
                             "relationship": rel_type,
+                            "relationshipLabel": rel_type + (
+                                "\n{" + ", ".join(
+                                    item.get("name", "property")
+                                    for item in relationship_properties
+                                ) + "}"
+                                if relationship_properties else ""
+                            ),
                             "uri": r_in.get("uri"),
-                            "definition": r_in.get("skos__definition")
+                            "definition": r_in.get("skos__definition"),
+                            "properties": dict(r_in),
+                            "relationshipProperties": relationship_properties,
+                            "applicationMaterialized": bool(
+                                r_in.get("application_materialized")
+                            ),
+                            "materializedFrom": r_in.get("materialized_from"),
+                            "materializedPath": r_in.get("materialized_path") or [],
                         })
                         seen_links.add(link_key)
 
@@ -645,6 +692,109 @@ def _label_key(value: Any, fallback: Optional[str] = None) -> str:
     return _display_label(value, fallback or "Class").lower()
 
 
+def _merge_view_cardinality(values: list[Any]) -> str:
+    normalized = {str(value or "0..1").strip() for value in values}
+    if "1..*" in normalized:
+        return "1..*"
+    if "0..*" in normalized:
+        return "0..*"
+    if normalized == {"1"}:
+        return "1"
+    return "0..1"
+
+
+def _normalize_uml_relationship_attributes(graph: GraphData) -> GraphData:
+    """Consolidate inherited ranges for the shared UML/Pydantic graph."""
+    parents: dict[str, set[str]] = {}
+    for link in graph.links:
+        if link.get("relationship") == "rdfs__subClassOf":
+            parents.setdefault(link["from"], set()).add(link["to"])
+
+    def is_ancestor(ancestor: str, descendant: str) -> bool:
+        pending = list(parents.get(descendant, set()))
+        visited: set[str] = set()
+        while pending:
+            current = pending.pop()
+            if current == ancestor:
+                return True
+            if current in visited:
+                continue
+            visited.add(current)
+            pending.extend(parents.get(current, set()))
+        return False
+
+    allowed_links: set[tuple[str, str, str]] = set()
+    normalized_groups: set[tuple[str, str]] = set()
+    for node in graph.nodes:
+        grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        scalar_attrs: list[dict[str, Any]] = []
+        for attr in node.get("attributes", []):
+            if attr.get("kind") != "association" or not attr.get("targetKey"):
+                scalar_attrs.append(attr)
+                continue
+            key = (attr.get("name", ""), attr.get("uri") or "")
+            grouped.setdefault(key, []).append(attr)
+
+        merged_attrs = list(scalar_attrs)
+        for (name, uri), attrs in grouped.items():
+            unique_by_target = {attr["targetKey"]: attr for attr in attrs}
+            candidates = list(unique_by_target.values())
+            specific = [
+                attr
+                for attr in candidates
+                if not any(
+                    attr["targetKey"] != other["targetKey"]
+                    and is_ancestor(attr["targetKey"], other["targetKey"])
+                    for other in candidates
+                )
+            ]
+            if not specific:
+                specific = candidates
+
+            merged = dict(specific[0])
+            merged["type"] = " | ".join(
+                sorted({_display_label(attr.get("type"), "Resource") for attr in specific})
+            )
+            merged["cardinality"] = _merge_view_cardinality(
+                [attr.get("cardinality") for attr in specific]
+            )
+            merged["targetKeys"] = [attr["targetKey"] for attr in specific]
+            merged["pydanticSuffix"] = _format_pydantic_field_suffix(merged)
+            merged_attrs.append(merged)
+
+            normalized_groups.add((node["key"], name))
+            for attr in specific:
+                allowed_links.add((node["key"], name, attr["targetKey"]))
+
+        node["attributes"] = merged_attrs
+
+    graph.links = [
+        link
+        for link in graph.links
+        if link.get("relationship") == "rdfs__subClassOf"
+        or (link.get("from"), link.get("relationship")) not in normalized_groups
+        or (link.get("from"), link.get("relationship"), link.get("to")) in allowed_links
+    ]
+    return graph
+
+
+def _decode_relationship_property_metadata(value: Any) -> list[dict[str, Any]]:
+    if not value:
+        return []
+    try:
+        decoded = json.loads(value) if isinstance(value, str) else value
+    except (TypeError, json.JSONDecodeError):
+        return []
+    return [item for item in decoded if isinstance(item, dict)] if isinstance(decoded, list) else []
+
+
+def _normalize_source_search_results(result: Any) -> Any:
+    """Keep the source-search API list-shaped when MCP returns one match."""
+    if isinstance(result, dict) and result.get("uri"):
+        return [result]
+    return result
+
+
 @router.get("/source/search")
 async def search_source_ontology(
     q: str,
@@ -657,10 +807,11 @@ async def search_source_ontology(
     query = q.strip()
     if not query:
         return []
-    return await call_onto2ai_mcp_tool(
+    result = await call_onto2ai_mcp_tool(
         "search_ontology_concepts",
         {"query": query, "database": database, "limit": limit},
     )
+    return _normalize_source_search_results(result)
 
 
 @router.get("/source/preview")
@@ -719,6 +870,7 @@ async def list_classes():
           AND NOT c.rdfs__label =~ '^[0-9a-f]{8}-[0-9a-f]{4}-.*'
           AND size(c.rdfs__label) > 1
           AND 'owl__Class' IN labels(c)
+          AND coalesce(c.suppress_from_application, false) = false
         RETURN DISTINCT 
             c.rdfs__label AS label,
             c.uri AS uri,
@@ -754,6 +906,8 @@ async def list_relationships():
           AND type(r) <> 'rdfs__subClassOf'
           AND source.rdfs__label IS NOT NULL
           AND NOT source.rdfs__label =~ '^N[0-9a-f]{32}$'
+          AND coalesce(source.suppress_from_application, false) = false
+          AND coalesce(target.suppress_from_application, false) = false
         RETURN DISTINCT
             source.rdfs__label AS source_class,
             source.uri AS source_uri,
@@ -934,7 +1088,8 @@ async def get_class_schema(class_name: str):
         query = """
         // Outgoing relationships: this class -> target
         MATCH (c:owl__Class)
-        WHERE toLower(toString(c.rdfs__label)) = toLower($label) OR c.uri = $label
+        WHERE (toLower(toString(c.rdfs__label)) = toLower($label) OR c.uri = $label)
+          AND coalesce(c.suppress_from_application, false) = false
         
         OPTIONAL MATCH (c)-[:rdfs__subClassOf*0..]->(parent:owl__Class)
         WITH DISTINCT c, coalesce(parent, c) AS classNode
@@ -943,6 +1098,8 @@ async def get_class_schema(class_name: str):
         WHERE (target:owl__Class OR target:owl__NamedIndividual OR target:rdfs__Datatype)
           AND (r.materialized = true OR r.materialized IS NULL)
           AND type(r) <> "rdfs__subClassOf"
+          AND NOT target.uri =~ '^N[0-9a-f]{32}$'
+          AND coalesce(target.suppress_from_application, false) = false
         
         RETURN DISTINCT
           c.rdfs__label AS SourceClassLabel,
@@ -954,6 +1111,12 @@ async def get_class_schema(class_name: str):
           r.skos__definition AS RelDef,
           coalesce(r.cardinality, "0..1") AS Cardinality,
           r.requirement AS Requirement,
+          r.range_kind AS RangeKind,
+          r.range_members AS RangeMembers,
+          r.relationship_properties_json AS RelationshipPropertiesJson,
+          coalesce(r.application_materialized, false) AS ApplicationMaterialized,
+          r.materialized_from AS MaterializedFrom,
+          r.materialized_path AS MaterializedPath,
           coalesce(target.rdfs__label, target.uri, 'Resource') AS TargetClassLabel,
           target.uri AS TargetClassURI,
           target.skos__definition AS TargetClassDef,
@@ -963,11 +1126,14 @@ async def get_class_schema(class_name: str):
 
         // Incoming relationships: source -> this class
         MATCH (c:owl__Class)
-        WHERE toLower(toString(c.rdfs__label)) = toLower($label) OR c.uri = $label
+        WHERE (toLower(toString(c.rdfs__label)) = toLower($label) OR c.uri = $label)
+          AND coalesce(c.suppress_from_application, false) = false
         
         MATCH (source:owl__Class)-[r]->(c)
         WHERE (r.materialized = true OR r.materialized IS NULL)
           AND type(r) <> "rdfs__subClassOf"
+          AND NOT source.uri =~ '^N[0-9a-f]{32}$'
+          AND coalesce(source.suppress_from_application, false) = false
         
         RETURN DISTINCT
           source.rdfs__label AS SourceClassLabel,
@@ -979,6 +1145,12 @@ async def get_class_schema(class_name: str):
           r.skos__definition AS RelDef,
           coalesce(r.cardinality, "0..1") AS Cardinality,
           r.requirement AS Requirement,
+          r.range_kind AS RangeKind,
+          r.range_members AS RangeMembers,
+          r.relationship_properties_json AS RelationshipPropertiesJson,
+          coalesce(r.application_materialized, false) AS ApplicationMaterialized,
+          r.materialized_from AS MaterializedFrom,
+          r.materialized_path AS MaterializedPath,
           c.rdfs__label AS TargetClassLabel,
           c.uri AS TargetClassURI,
           c.skos__definition AS TargetClassDef,
@@ -1020,7 +1192,15 @@ async def get_class_schema(class_name: str):
                 definition=row.get("RelDef"),
                 uri=row.get("RelURI"),
                 cardinality=row.get("Cardinality"),
-                requirement=row.get("Requirement")
+                requirement=row.get("Requirement"),
+                range_kind=row.get("RangeKind"),
+                range_members=row.get("RangeMembers") or [],
+                properties=_decode_relationship_property_metadata(
+                    row.get("RelationshipPropertiesJson")
+                ),
+                application_materialized=bool(row.get("ApplicationMaterialized")),
+                materialized_from=row.get("MaterializedFrom"),
+                materialized_path=row.get("MaterializedPath") or [],
             ))
         
         # If no relationships found, still return the class itself
@@ -1352,7 +1532,8 @@ async def get_graph_data(class_name: str):
         # Bidirectional query: outgoing (including inherited) + incoming
         query = """
         MATCH (c:owl__Class)
-        WHERE toLower(toString(c.rdfs__label)) = toLower($label) OR c.uri = $label
+        WHERE (toLower(toString(c.rdfs__label)) = toLower($label) OR c.uri = $label)
+          AND coalesce(c.suppress_from_application, false) = false
         
         OPTIONAL MATCH (c)-[:rdfs__subClassOf*0..]->(parent:owl__Class)
         WITH DISTINCT c, coalesce(parent, c) AS classNode
@@ -1362,12 +1543,14 @@ async def get_graph_data(class_name: str):
         WHERE (target:owl__Class OR target:owl__NamedIndividual OR target:rdfs__Datatype)
           AND (r_out.materialized = true OR r_out.materialized IS NULL)
           AND type(r_out) <> "rdfs__subClassOf"
+          AND coalesce(target.suppress_from_application, false) = false
         
         // Incoming relationships (to the focal class itself)
         OPTIONAL MATCH (source)-[r_in]->(c)
         WHERE (source:owl__Class OR source:owl__NamedIndividual)
           AND (r_in.materialized = true OR r_in.materialized IS NULL)
           AND type(r_in) <> "rdfs__subClassOf"
+          AND coalesce(source.suppress_from_application, false) = false
         
         RETURN DISTINCT c, classNode, r_out, target, source, r_in
         """
@@ -1448,7 +1631,8 @@ async def get_uml_data(class_name: str):
         # Robust query pattern matching get_materialized_schema logic
         query = """
         MATCH (c:owl__Class)
-        WHERE toLower(toString(c.rdfs__label)) = toLower($label) OR c.uri = $label
+        WHERE (toLower(toString(c.rdfs__label)) = toLower($label) OR c.uri = $label)
+          AND coalesce(c.suppress_from_application, false) = false
         
         OPTIONAL MATCH (c)-[:rdfs__subClassOf*0..]->(parent:owl__Class)
         WITH DISTINCT c, coalesce(parent, c) AS classNode
@@ -1458,12 +1642,14 @@ async def get_uml_data(class_name: str):
         WHERE (target:owl__Class OR target:owl__NamedIndividual OR target:rdfs__Datatype)
           AND (r_out.materialized = true OR r_out.materialized IS NULL)
           AND type(r_out) <> "rdfs__subClassOf"
+          AND coalesce(target.suppress_from_application, false) = false
 
         // Incoming relationships (to the focal class itself)
         OPTIONAL MATCH (source)-[r_in]->(c)
         WHERE (source:owl__Class OR source:owl__NamedIndividual)
           AND (r_in.materialized = true OR r_in.materialized IS NULL)
           AND type(r_in) <> "rdfs__subClassOf"
+          AND coalesce(source.suppress_from_application, false) = false
         
         RETURN DISTINCT 
                c {.*, element_id: elementId(c), labels: labels(c), individualCount: size([(c)<-[:rdf__type]-(i:owl__NamedIndividual) | i])} AS c,
@@ -1478,15 +1664,16 @@ async def get_uml_data(class_name: str):
         uml_graph = results_to_uml_data(results, query=query.replace("$label", f"'{class_name}'").strip())
         
         # Now fetch class hierarchy (rdfs__subClassOf) for all classes in the graph
-        class_labels = [
-            _display_label(node.get("label"), "")
-            for node in uml_graph.nodes
-            if _display_label(node.get("label"), "")
-        ]
-        if class_labels:
+        class_uris = [node.get("uri") for node in uml_graph.nodes if node.get("uri")]
+        if class_uris:
             hierarchy_query = """
-            MATCH (child:owl__Class)-[:rdfs__subClassOf]->(parent:owl__Class)
-            WHERE child.rdfs__label IN $labels OR parent.rdfs__label IN $labels
+            UNWIND $uris AS seedUri
+            MATCH (seed:owl__Class {uri: seedUri})
+            MATCH path = (seed)-[:rdfs__subClassOf*1..20]->(:owl__Class)
+            UNWIND relationships(path) AS rel
+            WITH DISTINCT startNode(rel) AS child, endNode(rel) AS parent
+            WHERE coalesce(child.suppress_from_application, false) = false
+              AND coalesce(parent.suppress_from_application, false) = false
             RETURN DISTINCT child.rdfs__label AS child_label,
                    child.uri AS child_uri,
                    child.skos__definition AS child_def,
@@ -1495,7 +1682,7 @@ async def get_uml_data(class_name: str):
                    parent.skos__definition AS parent_def
             """
             hierarchy_results = db.execute_cypher(
-                hierarchy_query, params={"labels": class_labels}, name="get_uml_hierarchy"
+                hierarchy_query, params={"uris": class_uris}, name="get_uml_hierarchy"
             )
             
             # Build a label-to-key map for existing nodes
@@ -1550,6 +1737,8 @@ async def get_uml_data(class_name: str):
                     "relationship": "rdfs__subClassOf",
                     "category": "inheritance"
                 })
+
+        uml_graph = _normalize_uml_relationship_attributes(uml_graph)
         
         # Mark center node
         for node in uml_graph.nodes:

@@ -364,7 +364,11 @@ function renderSourcePreview(data, container) {
 }
 
 function sourceClassToGraphNode(cls, selectedClass) {
-    const properties = {};
+    const properties = {
+        sourceDocuments: cls.source_documents || [],
+        definedIn: cls.defined_in || [],
+        extendedBy: cls.extended_by || []
+    };
     for (const property of Array.isArray(cls.properties) ? cls.properties : []) {
         const name = property.name || property.uri || 'Property';
         const details = [
@@ -457,7 +461,10 @@ function renderSourcePreviewGraph(data) {
                 properties: {
                     cardinality: rel.cardinality || '',
                     requirement: rel.requirement || '',
-                    unique: !!rel.unique
+                    unique: !!rel.unique,
+                    sourceDocuments: rel.source_documents || [],
+                    definedIn: rel.defined_in || [],
+                    extendedBy: rel.extended_by || []
                 }
             })),
         query: 'Onto2AI MCP preview_concept_neighborhood'

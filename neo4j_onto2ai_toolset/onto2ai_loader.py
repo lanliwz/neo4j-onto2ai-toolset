@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from rdflib import Graph, Namespace, OWL, RDF, URIRef
+from rdflib import BNode, Graph, Literal, Namespace, OWL, RDF, URIRef
 from rdflib.plugins.sparql import prepareQuery
 from rdflib_neo4j import HANDLE_VOCAB_URI_STRATEGY, Neo4jStore, Neo4jStoreConfig
 
@@ -20,7 +20,11 @@ from neo4j_onto2ai_toolset.onto2ai_tool_config import (
     get_neo4j_model_config,
     semanticdb,
 )
-from neo4j_onto2ai_toolset.onto2ai_core.base_functions import get_rdf_data, url_to_filepath
+from neo4j_onto2ai_toolset.onto2ai_core.base_functions import (
+    get_rdf_data,
+    resolve_rdf_file_path,
+    url_to_filepath,
+)
 from neo4j_onto2ai_toolset.onto2ai_core.onto_db_initializer import reset_neo4j_db
 from neo4j_onto2ai_toolset.onto2ai_core.prefixes import PREFIXES_CANON as prefixes
 from neo4j_onto2ai_toolset.onto2ai_core.property_materializer import (
@@ -135,6 +139,7 @@ def _record_source_document(
     documents: dict[str, dict[str, Any]] | None,
     uri: str,
     rdf_data: Any,
+    graph: Graph,
 ) -> None:
     if documents is None:
         return
@@ -142,7 +147,85 @@ def _record_source_document(
     documents[uri] = {
         "sha256": hashlib.sha256(content).hexdigest(),
         "byte_count": len(content),
+        "local_path": str(Path(resolve_rdf_file_path(uri)).resolve()),
+        "ontology_iris": sorted(
+            str(ontology) for ontology in graph.subjects(RDF.type, OWL.Ontology)
+        ),
     }
+
+
+_DECLARATION_TYPES = {
+    OWL.AnnotationProperty,
+    OWL.Class,
+    OWL.DatatypeProperty,
+    OWL.NamedIndividual,
+    OWL.ObjectProperty,
+    OWL.Ontology,
+}
+
+
+def _belongs_to_ontology(entity_uri: str, ontology_uri: str) -> bool:
+    base = ontology_uri.rstrip("/#")
+    return entity_uri == base or entity_uri.startswith((f"{base}/", f"{base}#"))
+
+
+def _neo4j_relationship_type(predicate: URIRef) -> str | None:
+    uri = str(predicate)
+    split_at = max(uri.rfind("#"), uri.rfind("/"), uri.rfind(":"))
+    if split_at < 0:
+        return None
+    namespace = uri[: split_at + 1]
+    local_name = uri[split_at + 1 :]
+    prefix = next(
+        (name for name, value in prefixes.items() if value == namespace),
+        None,
+    )
+    if not prefix or not local_name:
+        return None
+    return f"{prefix}__{local_name}"
+
+
+def _record_document_provenance(
+    graph: Graph,
+    document_uri: str,
+    entity_provenance: dict[str, dict[str, set[str]]] | None,
+    relationship_provenance: dict[tuple[str, str, str], set[str]] | None,
+) -> None:
+    ontology_iris = {
+        str(ontology) for ontology in graph.subjects(RDF.type, OWL.Ontology)
+    }
+
+    if entity_provenance is not None:
+        for subject in set(graph.subjects()):
+            if not isinstance(subject, (URIRef, BNode)):
+                continue
+            subject_uri = str(subject)
+            entry = entity_provenance.setdefault(
+                subject_uri,
+                {"source_documents": set(), "defined_in": set()},
+            )
+            entry["source_documents"].add(document_uri)
+
+            declared = any(
+                (subject, RDF.type, declaration_type) in graph
+                for declaration_type in _DECLARATION_TYPES
+            )
+            owned = isinstance(subject, BNode) or any(
+                _belongs_to_ontology(subject_uri, ontology_uri)
+                for ontology_uri in ontology_iris
+            )
+            if isinstance(subject, BNode) or (declared and (owned or not ontology_iris)):
+                entry["defined_in"].add(document_uri)
+
+    if relationship_provenance is not None:
+        for subject, predicate, obj in graph:
+            if predicate == RDF.type or isinstance(obj, Literal):
+                continue
+            relationship_type = _neo4j_relationship_type(predicate)
+            if relationship_type is None:
+                continue
+            key = (str(subject), relationship_type, str(obj))
+            relationship_provenance.setdefault(key, set()).add(document_uri)
 
 
 def _record_ontology_metadata(
@@ -273,6 +356,12 @@ def _persist_load_provenance(run_record: dict[str, Any]) -> None:
         "sourceOntologyCount": source["source_ontology_count"],
         "loadedOntologyCount": run_record["loaded_ontology_count"],
         "rootIris": run_record["selection"]["root_iris"],
+        "provenancedEntityCount": run_record.get("hybrid_provenance", {}).get(
+            "entity_count"
+        ),
+        "provenancedRelationshipCount": run_record.get("hybrid_provenance", {}).get(
+            "relationship_count"
+        ),
     }
     properties = {key: value for key, value in properties.items() if value is not None}
     semanticdb.execute_cypher(
@@ -286,6 +375,102 @@ def _persist_load_provenance(run_record: dict[str, Any]) -> None:
     )
 
 
+def _batches(rows: list[dict[str, Any]], size: int = 1000):
+    for start in range(0, len(rows), size):
+        yield rows[start : start + size]
+
+
+def _persist_hybrid_provenance(
+    source_documents: dict[str, dict[str, Any]],
+    entity_provenance: dict[str, dict[str, set[str]]],
+    relationship_provenance: dict[tuple[str, str, str], set[str]],
+) -> dict[str, int]:
+    document_rows = [
+        {
+            "uri": uri,
+            "localPath": document.get("local_path"),
+            "fileName": Path(document.get("local_path", uri)).name,
+            "sha256": document["sha256"],
+            "byteCount": document["byte_count"],
+            "ontologyIris": document.get("ontology_iris", []),
+        }
+        for uri, document in sorted(source_documents.items())
+    ]
+    entity_rows = []
+    for uri, entry in sorted(entity_provenance.items()):
+        source_docs = sorted(entry["source_documents"])
+        defined_in = sorted(entry["defined_in"])
+        entity_rows.append(
+            {
+                "uri": uri,
+                "sourceDocuments": source_docs,
+                "definedIn": defined_in,
+                "extendedBy": sorted(set(source_docs) - set(defined_in)),
+            }
+        )
+    relationship_rows = [
+        {
+            "subject": subject,
+            "type": relationship_type,
+            "object": obj,
+            "sourceDocuments": sorted(documents),
+        }
+        for (subject, relationship_type, obj), documents in sorted(
+            relationship_provenance.items()
+        )
+    ]
+
+    for batch in _batches(document_rows):
+        semanticdb.execute_cypher(
+            """
+            UNWIND $rows AS row
+            MERGE (document:OntologySourceDocument {uri: row.uri})
+            SET document.localPath = row.localPath,
+                document.fileName = row.fileName,
+                document.sha256 = row.sha256,
+                document.byteCount = row.byteCount,
+                document.ontologyIris = row.ontologyIris
+            RETURN count(document) AS updated
+            """,
+            {"rows": batch},
+            name="persist_source_documents",
+        )
+
+    for batch in _batches(entity_rows):
+        semanticdb.execute_cypher(
+            """
+            UNWIND $rows AS row
+            MATCH (entity:Resource {uri: row.uri})
+            SET entity.sourceDocuments = row.sourceDocuments,
+                entity.definedIn = row.definedIn,
+                entity.extendedBy = row.extendedBy
+            RETURN count(entity) AS updated
+            """,
+            {"rows": batch},
+            name="persist_entity_source_provenance",
+        )
+
+    for batch in _batches(relationship_rows):
+        semanticdb.execute_cypher(
+            """
+            UNWIND $rows AS row
+            MATCH (subject:Resource {uri: row.subject})-[relationship]->
+                  (object:Resource {uri: row.object})
+            WHERE type(relationship) = row.type
+            SET relationship.sourceDocuments = row.sourceDocuments
+            RETURN count(relationship) AS updated
+            """,
+            {"rows": batch},
+            name="persist_relationship_source_provenance",
+        )
+
+    return {
+        "document_count": len(document_rows),
+        "entity_count": len(entity_rows),
+        "relationship_count": len(relationship_rows),
+    }
+
+
 def load_ontology_with_imports(
     graph: Graph,
     uri: str,
@@ -295,6 +480,8 @@ def load_ontology_with_imports(
     processed_set: set[str] | None = None,
     failed_uris: list[dict[str, str]] | None = None,
     source_documents: dict[str, dict[str, Any]] | None = None,
+    entity_provenance: dict[str, dict[str, set[str]]] | None = None,
+    relationship_provenance: dict[tuple[str, str, str], set[str]] | None = None,
     local_files_only: bool = False,
 ) -> None:
     """Load an ontology and recursively load owl:imports."""
@@ -322,12 +509,15 @@ def load_ontology_with_imports(
     formats_to_try = [format] if format else [None, "application/rdf+xml", "xml", "turtle", "n3", "json-ld"]
 
     parse_error: Exception | None = None
+    document_graph: Graph | None = None
     for fmt in formats_to_try:
+        candidate_graph = Graph()
         try:
             if fmt is None:
-                graph.parse(data=rdf_data)
+                candidate_graph.parse(data=rdf_data)
             else:
-                graph.parse(data=rdf_data, format=fmt)
+                candidate_graph.parse(data=rdf_data, format=fmt)
+            document_graph = candidate_graph
             parse_error = None
             break
         except Exception as exc:  # noqa: BLE001
@@ -339,10 +529,19 @@ def load_ontology_with_imports(
             failed_uris.append({"uri": uri_str, "stage": "parse", "error": str(parse_error)})
         return
 
-    _record_source_document(source_documents, uri_str, rdf_data)
+    assert document_graph is not None
+    _record_source_document(source_documents, uri_str, rdf_data, document_graph)
+    _record_document_provenance(
+        document_graph,
+        uri_str,
+        entity_provenance,
+        relationship_provenance,
+    )
+    for triple in document_graph:
+        graph.add(triple)
     loaded_imports.add(uri_str)
 
-    for _, _, imported_uri in graph.triples((None, OWL.imports, None)):
+    for _, _, imported_uri in document_graph.triples((None, OWL.imports, None)):
         load_ontology_with_imports(
             graph,
             str(imported_uri),
@@ -351,6 +550,8 @@ def load_ontology_with_imports(
             processed_set=processed_imports,
             failed_uris=failed_uris,
             source_documents=source_documents,
+            entity_provenance=entity_provenance,
+            relationship_provenance=relationship_provenance,
             local_files_only=local_files_only,
         )
 
@@ -364,6 +565,8 @@ def discover_and_load_parts(
     processed_set: set[str] | None = None,
     failed_uris: list[dict[str, str]] | None = None,
     source_documents: dict[str, dict[str, Any]] | None = None,
+    entity_provenance: dict[str, dict[str, set[str]]] | None = None,
+    relationship_provenance: dict[tuple[str, str, str], set[str]] | None = None,
     local_files_only: bool = False,
 ) -> None:
     """Load ontology and recursively discover all dcterms:hasPart ontologies."""
@@ -379,6 +582,8 @@ def discover_and_load_parts(
         processed_set=processed_imports,
         failed_uris=failed_uris,
         source_documents=source_documents,
+        entity_provenance=entity_provenance,
+        relationship_provenance=relationship_provenance,
         local_files_only=local_files_only,
     )
 
@@ -404,6 +609,8 @@ def discover_and_load_parts(
                     processed_set=processed_imports,
                     failed_uris=failed_uris,
                     source_documents=source_documents,
+                    entity_provenance=entity_provenance,
+                    relationship_provenance=relationship_provenance,
                     local_files_only=local_files_only,
                 )
 
@@ -431,6 +638,8 @@ def load_neo4j_db(
     failed_uris: list[dict[str, str]] | None = None,
     source_documents: dict[str, dict[str, Any]] | None = None,
     ontology_metadata: dict[str, dict[str, list[str]]] | None = None,
+    entity_provenance: dict[str, dict[str, set[str]]] | None = None,
+    relationship_provenance: dict[tuple[str, str, str], set[str]] | None = None,
     local_files_only: bool = False,
 ) -> None:
     """Load one ontology URI (plus imports/parts) into Neo4j RDF store."""
@@ -444,6 +653,8 @@ def load_neo4j_db(
             processed_set=processed_set,
             failed_uris=failed_uris,
             source_documents=source_documents,
+            entity_provenance=entity_provenance,
+            relationship_provenance=relationship_provenance,
             local_files_only=local_files_only,
         )
     else:
@@ -455,6 +666,8 @@ def load_neo4j_db(
             processed_set=processed_set,
             failed_uris=failed_uris,
             source_documents=source_documents,
+            entity_provenance=entity_provenance,
+            relationship_provenance=relationship_provenance,
             local_files_only=local_files_only,
         )
 
@@ -519,6 +732,8 @@ def execute_loader_run(
     failed_uris: list[dict[str, str]] = []
     source_documents: dict[str, dict[str, Any]] = {}
     ontology_metadata: dict[str, dict[str, list[str]]] = {}
+    entity_provenance: dict[str, dict[str, set[str]]] = {}
+    relationship_provenance: dict[tuple[str, str, str], set[str]] = {}
 
     run_id = uuid4().hex[:12]
     started_at = _utc_now()
@@ -572,6 +787,8 @@ def execute_loader_run(
                 failed_uris=failed_uris,
                 source_documents=source_documents,
                 ontology_metadata=ontology_metadata,
+                entity_provenance=entity_provenance,
+                relationship_provenance=relationship_provenance,
                 local_files_only=local_files_only,
             )
         phase_timings["load_seconds"] = round(time.perf_counter() - t1, 3)
@@ -589,6 +806,11 @@ def execute_loader_run(
             )
 
         t2 = time.perf_counter()
+        run_record["hybrid_provenance"] = _persist_hybrid_provenance(
+            source_documents,
+            entity_provenance,
+            relationship_provenance,
+        )
         if do_materialize:
             materialize_properties(semanticdb, "owl__ObjectProperty")
             materialize_properties(semanticdb, "owl__DatatypeProperty")

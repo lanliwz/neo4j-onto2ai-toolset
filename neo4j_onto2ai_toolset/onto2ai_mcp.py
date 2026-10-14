@@ -20,6 +20,10 @@ from neo4j_onto2ai_toolset.onto2ai_tool_config import (
 from neo4j_onto2ai_toolset.onto2ai_core.prefixes import PREFIXES_CANON
 from neo4j_onto2ai_toolset.onto2ai_logger_config import logger
 from neo4j_onto2ai_toolset.onto2ai_core.schema_types import DataModel, Node, Relationship, Property
+from neo4j_onto2ai_toolset.onto2ai_core.application_materializer import (
+    materialize_application_relationships,
+    project_data_model,
+)
 from neo4j_onto2ai_toolset.onto2ai_utility import get_full_schema, get_schema
 
 mcp = FastMCP("Onto2AI")
@@ -48,6 +52,24 @@ def to_camel_case(text):
     if not parts: return text_str
     # Return camelCase
     return parts[0] + ''.join(word.capitalize() for word in parts[1:])
+
+
+def _decode_relationship_properties(value: Any) -> List[Property]:
+    """Decode schema definitions stored on an application relationship."""
+    if not value:
+        return []
+    try:
+        items = json.loads(value) if isinstance(value, str) else value
+    except (TypeError, json.JSONDecodeError):
+        logger.warning("Ignoring invalid relationship property metadata: %r", value)
+        return []
+    if not isinstance(items, list):
+        return []
+    return [
+        Property.model_validate(item)
+        for item in items
+        if isinstance(item, dict) and item.get("name")
+    ]
 
 def _to_pascal_case_label(label: str) -> str:
     """Convert ontology labels/predicates to valid PascalCase Python class names."""
@@ -217,6 +239,7 @@ def _generate_pydantic_strict(data_model: DataModel) -> str:
     named_individual_labels = {n.label for n in named_individual_nodes}
 
     class_name_by_label = {n.label: _to_pascal_case_label(n.label) for n in class_nodes}
+    class_label_by_name = {name: label for label, name in class_name_by_label.items()}
     class_by_norm = {
         re.sub(r"[^a-z0-9]+", "", n.label.lower()): class_name_by_label[n.label]
         for n in class_nodes
@@ -225,6 +248,7 @@ def _generate_pydantic_strict(data_model: DataModel) -> str:
     # --- Build subclass map from rdfs__subClassOf relationships ---
     # child_label -> parent_label  (single-inheritance; first parent wins)
     subclass_map: Dict[str, str] = {}
+    parent_labels_by_class: Dict[str, set[str]] = {}
     for r in relationships:
         if r.type != "rdfs__subClassOf":
             continue
@@ -232,6 +256,25 @@ def _generate_pydantic_strict(data_model: DataModel) -> str:
         parent = r.end_node_label
         if child in class_name_by_label and parent in class_name_by_label:
             subclass_map.setdefault(child, parent)  # keep first parent only
+            parent_labels_by_class.setdefault(child, set()).add(parent)
+
+    def _is_ancestor_type(ancestor_type: str, descendant_type: str) -> bool:
+        """Return whether one generated class type is an ancestor of another."""
+        ancestor = class_label_by_name.get(ancestor_type)
+        descendant = class_label_by_name.get(descendant_type)
+        if not ancestor or not descendant or ancestor == descendant:
+            return False
+        pending = list(parent_labels_by_class.get(descendant, set()))
+        visited: set[str] = set()
+        while pending:
+            current = pending.pop()
+            if current == ancestor:
+                return True
+            if current in visited:
+                continue
+            visited.add(current)
+            pending.extend(parent_labels_by_class.get(current, set()))
+        return False
 
     # --- Topological sort: parents before children ---
     def _topo_sort(class_labels: List[str]) -> List[str]:
@@ -266,6 +309,18 @@ def _generate_pydantic_strict(data_model: DataModel) -> str:
 
     enum_class_labels = set(enum_members_by_class.keys())
 
+    edge_type_by_key: Dict[tuple[str, str], str] = {}
+    attributed_relationships: Dict[tuple[str, str], Relationship] = {}
+    for relationship in relationships:
+        if not relationship.properties:
+            continue
+        key = (relationship.type, relationship.end_node_label)
+        edge_type_by_key[key] = (
+            f"{_to_pascal_case_label(_to_snake_case(relationship.type))}To"
+            f"{_to_pascal_case_label(relationship.end_node_label)}Edge"
+        )
+        attributed_relationships.setdefault(key, relationship)
+
     # Build per-class predicate entries from node properties and relationships.
     # own_fields[label] = {alias -> entries}  (only the class's OWN fields)
     own_fields: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
@@ -292,7 +347,10 @@ def _generate_pydantic_strict(data_model: DataModel) -> str:
         if src not in own_fields:
             continue
         alias = r.type
-        if r.end_node_label in enum_class_labels:
+        edge_type = edge_type_by_key.get((r.type, r.end_node_label))
+        if edge_type:
+            tgt_class = edge_type
+        elif r.end_node_label in enum_class_labels:
             tgt_class = class_name_by_label[r.end_node_label]
         elif r.end_node_label in individual_to_enum_class:
             tgt_class = class_name_by_label[individual_to_enum_class[r.end_node_label]]
@@ -304,6 +362,7 @@ def _generate_pydantic_strict(data_model: DataModel) -> str:
                 "cardinality": getattr(r, "cardinality", "0..1"),
                 "description": r.description,
                 "unique": getattr(r, "unique", False),
+                "range_kind": getattr(r, "range_kind", None),
             }
         )
 
@@ -349,6 +408,35 @@ def _generate_pydantic_strict(data_model: DataModel) -> str:
                 lines.append(f'    {member_name} = {json.dumps(member)}')
         lines.append("")
 
+    # Edge models preserve attributed Neo4j relationships without promoting
+    # them to ontology or domain concepts.
+    for key, relationship in attributed_relationships.items():
+        edge_class = edge_type_by_key[key]
+        target_class = class_name_by_label.get(
+            relationship.end_node_label,
+            _to_pascal_case_label(relationship.end_node_label),
+        )
+        lines.append(f"class {edge_class}(BaseModel):")
+        lines.append(
+            f'    """Properties carried by the {relationship.type} relationship."""'
+        )
+        lines.append("")
+        lines.append('    model_config = ConfigDict(populate_by_name=True, extra="forbid")')
+        lines.append("")
+        lines.append(f"    target: {target_class}")
+        for prop in relationship.properties:
+            lines.append(
+                _render_field_line(
+                    _to_snake_case(prop.name),
+                    prop.name,
+                    _map_type(prop.type, class_by_norm),
+                    prop.cardinality or ("1" if prop.mandatory else "0..1"),
+                    prop.description or "",
+                    unique=prop.unique,
+                )
+            )
+        lines.append("")
+
     # Topologically sorted non-enum class labels for rendering.
     non_enum_labels = [n.label for n in class_nodes if n.label not in enum_class_labels]
     sorted_labels = _topo_sort(non_enum_labels)
@@ -383,13 +471,29 @@ def _generate_pydantic_strict(data_model: DataModel) -> str:
                 continue  # skip: provided by parent class
             rendered = True
             field_name = _to_snake_case(alias)
-            card = _merge_cardinality([e.get("cardinality") for e in entries], has_duplicates=len(entries) > 1)
-            type_candidates = [e.get("type") for e in entries if e.get("type")]
+            union_range = any(e.get("range_kind") == "union" for e in entries)
+            type_candidates = sorted(
+                {e.get("type") for e in entries if e.get("type") and e.get("type") != "str"}
+            )
+            # OWL restrictions can repeat the same predicate with a broad and a
+            # narrow range (for example Agent and Party). Keep the most specific
+            # class; preserve unrelated alternatives as a Python union.
+            type_candidates = [
+                candidate
+                for candidate in type_candidates
+                if not any(
+                    candidate != other and _is_ancestor_type(candidate, other)
+                    for other in type_candidates
+                )
+            ]
+            union_range = union_range or len(type_candidates) > 1
+            card = _merge_cardinality(
+                [e.get("cardinality") for e in entries],
+                has_duplicates=len(type_candidates) > 1 and not union_range,
+            )
             py_type = "str"
-            for t in type_candidates:
-                if t != "str":
-                    py_type = t
-                    break
+            if type_candidates:
+                py_type = " | ".join(type_candidates) if union_range else type_candidates[0]
             desc = next((e.get("description") for e in entries if e.get("description")), "")
             unique = any(bool(e.get("unique")) for e in entries)
             lines.append(_render_field_line(field_name, alias, py_type, card, desc, unique=unique))
@@ -518,6 +622,26 @@ def _format_schema_prompt_markdown(data_model: DataModel) -> str:
     for rel, uri, definition, card in rel_rows:
         lines.append(f"| {rel} | {uri} | {definition} | {card} |")
 
+    relationship_property_rows = []
+    for relationship in relationships:
+        for prop in relationship.properties:
+            relationship_property_rows.append(
+                (
+                    relationship.type,
+                    prop.name,
+                    prop.type,
+                    "Yes" if prop.mandatory else "No",
+                )
+            )
+    if relationship_property_rows:
+        lines.append("")
+        lines.append("### Relationship Properties")
+        lines.append("")
+        lines.append("| Relationship | Property | Data Type | Mandatory |")
+        lines.append("| --- | --- | --- | --- |")
+        for relationship, prop, dtype, mandatory in relationship_property_rows:
+            lines.append(f"| {relationship} | {prop} | {dtype} | {mandatory} |")
+
     lines.append("")
     lines.append("## Section 3: Node Properties")
     lines.append("")
@@ -548,7 +672,8 @@ def _format_schema_prompt_markdown(data_model: DataModel) -> str:
 MATERIALIZED_SCHEMA_OUTGOING_QUERY = """
     // Match the requested class
     MATCH (c:owl__Class)
-    WHERE c.rdfs__label IN $labels OR c.uri IN $labels
+    WHERE (c.rdfs__label IN $labels OR c.uri IN $labels)
+      AND coalesce(c.suppress_from_application, false) = false
     
     // Optional inheritance chain
     OPTIONAL MATCH (c)-[:rdfs__subClassOf*0..]->(parent:owl__Class)
@@ -559,6 +684,8 @@ MATERIALIZED_SCHEMA_OUTGOING_QUERY = """
     WHERE (target:owl__Class OR target:owl__NamedIndividual)
       AND (r.materialized = true OR r.materialized IS NULL) // Relaxed for stagingdb
       AND type(r) <> "rdfs__subClassOf"
+      AND NOT target.uri =~ "^N[0-9a-f]{32}$"
+      AND coalesce(target.suppress_from_application, false) = false
     RETURN DISTINCT
       c.rdfs__label AS SourceClassLabel,
       c.uri AS SourceClassURI,
@@ -566,6 +693,15 @@ MATERIALIZED_SCHEMA_OUTGOING_QUERY = """
       type(r) AS RelType,
       r.uri AS RelURI,
       r.skos__definition AS RelDef,
+      r.sourceDocuments AS SourceDocuments,
+      r.definedIn AS DefinedIn,
+      r.extendedBy AS ExtendedBy,
+      r.range_kind AS RangeKind,
+      r.range_members AS RangeMembers,
+      r.relationship_properties_json AS RelationshipPropertiesJson,
+      coalesce(r.application_materialized, false) AS ApplicationMaterialized,
+      r.materialized_from AS MaterializedFrom,
+      r.materialized_path AS MaterializedPath,
       coalesce(r.cardinality, "0..1") AS Cardinality,
       r.requirement AS Requirement,
       coalesce(r.unique, false) AS Unique,
@@ -578,7 +714,8 @@ MATERIALIZED_SCHEMA_OUTGOING_QUERY = """
     
     // Path 2: Relationships to rdfs__Datatype targets
     MATCH (c:owl__Class)
-    WHERE c.rdfs__label IN $labels OR c.uri IN $labels
+    WHERE (c.rdfs__label IN $labels OR c.uri IN $labels)
+      AND coalesce(c.suppress_from_application, false) = false
     
     OPTIONAL MATCH (c)-[:rdfs__subClassOf*0..]->(parent:owl__Class)
     WITH c, coalesce(parent, c) AS classNode
@@ -592,6 +729,15 @@ MATERIALIZED_SCHEMA_OUTGOING_QUERY = """
       type(r) AS RelType,
       r.uri AS RelURI,
       r.skos__definition AS RelDef,
+      r.sourceDocuments AS SourceDocuments,
+      r.definedIn AS DefinedIn,
+      r.extendedBy AS ExtendedBy,
+      r.range_kind AS RangeKind,
+      r.range_members AS RangeMembers,
+      r.relationship_properties_json AS RelationshipPropertiesJson,
+      coalesce(r.application_materialized, false) AS ApplicationMaterialized,
+      r.materialized_from AS MaterializedFrom,
+      r.materialized_path AS MaterializedPath,
       coalesce(r.cardinality, "0..1") AS Cardinality,
       r.requirement AS Requirement,
       coalesce(r.unique, false) AS Unique,
@@ -614,6 +760,7 @@ MATERIALIZED_SCHEMA_INCOMING_UNION = """
     MATCH (source:owl__Class)-[r]->(c)
     WHERE (r.materialized = true OR r.materialized IS NULL) // Relaxed for stagingdb
       AND type(r) <> "rdfs__subClassOf"
+      AND NOT source.uri =~ "^N[0-9a-f]{32}$"
     RETURN DISTINCT
       source.rdfs__label AS SourceClassLabel,
       source.uri AS SourceClassURI,
@@ -621,6 +768,15 @@ MATERIALIZED_SCHEMA_INCOMING_UNION = """
       type(r) AS RelType,
       r.uri AS RelURI,
       r.skos__definition AS RelDef,
+      r.sourceDocuments AS SourceDocuments,
+      r.definedIn AS DefinedIn,
+      r.extendedBy AS ExtendedBy,
+      r.range_kind AS RangeKind,
+      r.range_members AS RangeMembers,
+      r.relationship_properties_json AS RelationshipPropertiesJson,
+      coalesce(r.application_materialized, false) AS ApplicationMaterialized,
+      r.materialized_from AS MaterializedFrom,
+      r.materialized_path AS MaterializedPath,
       coalesce(r.cardinality, "0..1") AS Cardinality,
       r.requirement AS Requirement,
       coalesce(r.unique, false) AS Unique,
@@ -651,6 +807,7 @@ async def list_model_classes(database: Optional[str] = None) -> List[Dict[str, A
           AND NOT toString(c.rdfs__label) =~ '^N[0-9a-f]{32}$'
           AND NOT toString(c.rdfs__label) =~ '^[0-9a-f]{8}-[0-9a-f]{4}-.*'
           AND size(toString(c.rdfs__label)) > 1
+          AND coalesce(c.suppress_from_application, false) = false
         RETURN DISTINCT
             c.rdfs__label AS label,
             c.uri AS uri,
@@ -682,6 +839,8 @@ async def list_model_relationships(database: Optional[str] = None) -> List[Dict[
           AND type(r) <> 'rdfs__subClassOf'
           AND source.rdfs__label IS NOT NULL
           AND NOT toString(source.rdfs__label) =~ '^N[0-9a-f]{32}$'
+          AND coalesce(source.suppress_from_application, false) = false
+          AND coalesce(target.suppress_from_application, false) = false
         RETURN DISTINCT
             source.rdfs__label AS source_class,
             source.uri AS source_uri,
@@ -986,7 +1145,18 @@ async def get_materialized_schema(
                 "definition": row['RelDef'],
                 "uri": row['RelURI'],
                 "cardinality": row['Cardinality'],
-                "requirement": row['Requirement']
+                "requirement": row['Requirement'],
+                "range_kind": row.get("RangeKind"),
+                "range_members": row.get("RangeMembers") or [],
+                "properties": [
+                    prop.model_dump()
+                    for prop in _decode_relationship_properties(
+                        row.get("RelationshipPropertiesJson")
+                    )
+                ],
+                "application_materialized": bool(row.get("ApplicationMaterialized")),
+                "materialized_from": row.get("MaterializedFrom"),
+                "materialized_path": row.get("MaterializedPath") or [],
             })
             
         return {
@@ -1031,7 +1201,9 @@ async def search_ontology_concepts(
              toLower(toString(coalesce(n.rdfs__label, ""))) AS label,
              toLower(toString(coalesce(n.uri, ""))) AS uri,
              toLower(toString(coalesce(n.skos__definition, ""))) AS definition,
-             [k IN props WHERE toLower(toString(n[k])) CONTAINS q] AS matched_props
+             [k IN props
+              WHERE NOT k IN ["sourceDocuments", "definedIn", "extendedBy"]
+                AND toLower(apoc.convert.toJson(n[k])) CONTAINS q] AS matched_props
         WHERE label CONTAINS q
            OR uri CONTAINS replace(q, " ", "")
            OR uri CONTAINS replace(q, " ", "-")
@@ -1103,7 +1275,10 @@ async def preview_concept_neighborhood(
             RETURN DISTINCT
               c.rdfs__label AS label,
               c.uri AS uri,
-              c.skos__definition AS definition
+              c.skos__definition AS definition,
+              c.sourceDocuments AS source_documents,
+              c.definedIn AS defined_in,
+              c.extendedBy AS extended_by
             """,
             params={"labels": labels},
             name="mcp_preview_concept_seed",
@@ -1125,6 +1300,9 @@ async def preview_concept_neighborhood(
                     "label": label,
                     "uri": row.get("uri"),
                     "definition": row.get("definition"),
+                    "source_documents": row.get("source_documents") or [],
+                    "defined_in": row.get("defined_in") or [],
+                    "extended_by": row.get("extended_by") or [],
                     "properties": [],
                 }
 
@@ -1176,6 +1354,11 @@ async def preview_concept_neighborhood(
                         "unique": bool(row.get("Unique")),
                         "target_class": tgt_label,
                         "target_uri": row.get("TargetClassURI"),
+                        "source_documents": row.get("SourceDocuments") or [],
+                        "defined_in": row.get("DefinedIn") or [],
+                        "extended_by": row.get("ExtendedBy") or [],
+                        "range_kind": row.get("RangeKind"),
+                        "range_members": row.get("RangeMembers") or [],
                     }
                 )
 
@@ -1436,6 +1619,20 @@ async def extract_data_model(
                     properties=[],
                     uri=row['SourceClassURI']
                 )
+
+            target_label = row.get("TargetClassLabel")
+            if (
+                row.get("PropMetaType") == "owl__ObjectProperty"
+                and target_label
+                and target_label != "Resource"
+                and target_label not in nodes_dict
+            ):
+                nodes_dict[target_label] = Node(
+                    label=target_label,
+                    description=row.get("TargetClassDef"),
+                    properties=[],
+                    uri=row.get("TargetClassURI"),
+                )
             
             is_rel = (row['PropMetaType'] == 'owl__ObjectProperty')
             
@@ -1458,7 +1655,15 @@ async def extract_data_model(
                     requirement=row['Requirement'],
                     unique=bool(row.get('Unique')),
                     description=row['RelDef'],
-                    uri=row['RelURI']
+                    uri=row['RelURI'],
+                    properties=_decode_relationship_properties(
+                        row.get("RelationshipPropertiesJson")
+                    ),
+                    range_kind=row.get('RangeKind'),
+                    range_members=row.get('RangeMembers') or [],
+                    application_materialized=bool(row.get("ApplicationMaterialized")),
+                    materialized_from=row.get("MaterializedFrom"),
+                    materialized_path=row.get("MaterializedPath") or [],
                 ))
             else:
                 nodes_dict[cls_name].properties.append(prop_obj)
@@ -1562,20 +1767,36 @@ async def extract_data_model(
                     )
                 )
         
-        # --- Subclass relationships among in-scope classes ---
+        # Include the complete ancestor chains for the requested and referenced
+        # classes. Restricting this to the requested label loses the parent node;
+        # expanding from parents pulls unrelated sibling classes into UML.
+        hierarchy_seeds = [
+            node.uri or node.label
+            for node in nodes_dict.values()
+            if node.type == "owl__Class"
+        ]
         subclass_rows = db.execute_cypher(
             """
-            MATCH (child:owl__Class)-[r:rdfs__subClassOf]->(parent:owl__Class)
-            WHERE (child.rdfs__label IN $labels OR child.uri IN $labels)
+            UNWIND $seeds AS seedKey
+            MATCH (seed:owl__Class)
+            WHERE seed.rdfs__label = seedKey OR seed.uri = seedKey
+            MATCH path = (seed)-[:rdfs__subClassOf*1..20]->(:owl__Class)
+            UNWIND relationships(path) AS rel
+            WITH DISTINCT startNode(rel) AS child, endNode(rel) AS parent
+            WHERE child.rdfs__label IS NOT NULL
               AND parent.rdfs__label IS NOT NULL
+              AND coalesce(child.suppress_from_application, false) = false
+              AND coalesce(parent.suppress_from_application, false) = false
             RETURN DISTINCT
               child.rdfs__label  AS ChildLabel,
               child.uri          AS ChildURI,
+              child.skos__definition AS ChildDef,
               parent.rdfs__label AS ParentLabel,
-              parent.uri         AS ParentURI
+              parent.uri         AS ParentURI,
+              parent.skos__definition AS ParentDef
             ORDER BY ChildLabel, ParentLabel
             """,
-            params={"labels": labels},
+            params={"seeds": hierarchy_seeds},
             name="internal_extract_data_model_subclass_rels",
         )
 
@@ -1584,6 +1805,18 @@ async def extract_data_model(
             parent = row.get("ParentLabel")
             if not child or not parent:
                 continue
+            if child not in nodes_dict:
+                nodes_dict[child] = Node(
+                    label=child,
+                    description=row.get("ChildDef"),
+                    uri=row.get("ChildURI"),
+                )
+            if parent not in nodes_dict:
+                nodes_dict[parent] = Node(
+                    label=parent,
+                    description=row.get("ParentDef"),
+                    uri=row.get("ParentURI"),
+                )
             rel_key = ("rdfs__subClassOf", child, parent)
             if rel_key not in relationship_keys:
                 relationship_keys.add(rel_key)
@@ -1599,7 +1832,7 @@ async def extract_data_model(
                     )
                 )
 
-        return DataModel(
+        raw_model = DataModel(
             nodes=list(nodes_dict.values()) + list(individual_nodes.values()),
             relationships=relationships,
             metadata={
@@ -1609,6 +1842,7 @@ async def extract_data_model(
                 "named_individual_count": len(individual_nodes),
             }
         )
+        return project_data_model(raw_model)
     except Exception as e:
         logger.error(f"Error in extract_data_model: {e}")
         raise
@@ -2040,6 +2274,8 @@ async def staging_materialized_schema(
       r.cardinality AS Cardinality,
       r.requirement AS Requirement,
       r.property_type AS PropertyType,
+      r.range_kind AS RangeKind,
+      r.range_members AS RangeMembers,
       coalesce(target.rdfs__label, target.uri, "Resource") AS TargetClassLabel,
       target.uri AS TargetClassURI,
       target.skos__definition AS TargetClassDef,
@@ -2147,6 +2383,8 @@ async def staging_materialized_schema(
                 "cardinality": row['Cardinality'],
                 "requirement": row['Requirement'],
                 "property_type": row.get('PropertyType'),
+                "range_kind": row.get('RangeKind'),
+                "range_members": row.get('RangeMembers') or [],
                 "target_labels": tgt_labels
             })
 
@@ -2247,7 +2485,12 @@ async def staging_materialized_schema(
                     r.skos__definition = $definition,
                     r.cardinality = $cardinality,
                     r.requirement = $requirement,
-                    r.property_type = $property_type
+                    r.property_type = $property_type,
+                    r.range_kind = $range_kind,
+                    r.range_members = CASE
+                      WHEN $range_kind = 'union' THEN $range_members
+                      ELSE null
+                    END
                 """
                 # Only set materialized if it's NOT a subClassOf link (hierarchy is intrinsic)
                 if rel_type != "rdfs__subClassOf":
@@ -2298,7 +2541,9 @@ async def staging_materialized_schema(
                         copied = result[0].get("copied", 0)
                         inherited_relationships_copied += copied
                         logger.info(f"Copied {copied} inherited relationships to '{label}'")
-            
+
+            application_projection = materialize_application_relationships(staging_db)
+
         finally:
             staging_db.close()
         
@@ -2313,7 +2558,8 @@ async def staging_materialized_schema(
             "class_labels": [c["label"] for c in classes.values()],
             "datatype_labels": [d["label"] for d in datatypes.values()],
             "individual_labels": [i["label"] for i in named_individuals.values()],
-            "relationship_types": list(rel_types_created)
+            "relationship_types": list(rel_types_created),
+            "application_projection": application_projection,
         }
         
         if flatten_inheritance:
@@ -2324,6 +2570,26 @@ async def staging_materialized_schema(
     except Exception as e:
         logger.error(f"Error staging materialized schema: {e}")
         return {"status": "error", "error": str(e)}
+
+
+@mcp.tool()
+async def materialize_application_model(
+    staging_db_name: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Apply configured structural-class projections to a staging model."""
+    db = get_staging_db(staging_db_name)
+    try:
+        result = materialize_application_relationships(db)
+        return {
+            "status": "success",
+            "database": staging_db_name or NEO4J_STAGING_DB_NAME,
+            **result,
+        }
+    except Exception as exc:
+        logger.error("Error materializing application model: %s", exc)
+        return {"status": "error", "error": str(exc)}
+    finally:
+        db.close()
 
 
 @mcp.tool()
@@ -2522,6 +2788,7 @@ async def apply_data_model(
             rel_uri = rel.get("uri")
             rel_def = rel.get("description")
             cardinality = rel.get("cardinality", "0..*")
+            relationship_properties = rel.get("properties", []) or []
             
             if not src_label or not tgt_label or not rel_type:
                 continue
@@ -2537,6 +2804,10 @@ async def apply_data_model(
             SET r.uri = $rel_uri,
                 r.skos__definition = $rel_def,
                 r.cardinality = $cardinality,
+                r.relationship_properties_json = $relationship_properties_json,
+                r.application_materialized = $application_materialized,
+                r.materialized_from = $materialized_from,
+                r.materialized_path = $materialized_path,
                 r.materialized = true,
                 r.property_type = 'owl__ObjectProperty'
             """
@@ -2546,7 +2817,13 @@ async def apply_data_model(
                 "tgt_label": tgt_label,
                 "rel_uri": rel_uri,
                 "rel_def": rel_def,
-                "cardinality": cardinality
+                "cardinality": cardinality,
+                "relationship_properties_json": json.dumps(
+                    relationship_properties, sort_keys=True
+                ),
+                "application_materialized": bool(rel.get("application_materialized")),
+                "materialized_from": rel.get("materialized_from"),
+                "materialized_path": rel.get("materialized_path", []) or [],
             }, name="apply_model_rel")
             created_rels += 1
             

@@ -38,6 +38,7 @@ setup(
     include_package_data=True,
     package_data={
         "onto2ai_modeller": ["config.yaml", "static/*", "static/**/*"],
+        "neo4j_onto2ai_toolset": ["application_materialization.yaml"],
     },
     entry_points={
         "console_scripts": [

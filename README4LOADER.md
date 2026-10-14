@@ -15,6 +15,8 @@ Although it has strong support for FIBO and related standards, the loader is des
 - **Namespace Shortening**: Uses the `HANDLE_VOCAB_URI_STRATEGY.SHORTEN` strategy to produce clean, readable URIs in Neo4j. All namespaces are explicitly managed in `onto2ai_core/prefixes.py`.
 - **Robust Import Handling**: Automatically handles `owl:imports` and provides fallbacks for various RDF formats (RDF/XML, Turtle, NT).
 - **Post-Load Materialization**: Includes functions to materialize object and datatype properties from OWL restrictions into Neo4j relationships and properties.
+- **Application Relationship Materialization**: Applies a deployment-configured projection in staging so structural ontology classes can become attributed native Neo4j relationships without changing the RDF source.
+- **Hybrid Source Provenance**: Registers every RDF input as an `OntologySourceDocument`, annotates resources with their defining and extending documents, and carries source documents onto materialized schema relationships without reifying every RDF triple.
 - **Load History Tracking**: Persists each run with:
   - loaded ontology IRI list,
   - processed ontology IRI list,
@@ -79,6 +81,49 @@ or environment variable:
 ```bash
 export ONTO2AI_LOADER_HISTORY_PATH=<path>
 ```
+
+## Source Provenance
+
+The loader uses three practical levels of provenance:
+
+- `OntologySourceDocument` nodes record the source URI, resolved local file,
+  SHA-256 hash, byte count, and declared ontology IRIs.
+- `Resource` nodes carry `definedIn`, `extendedBy`, and `sourceDocuments`.
+- RDF and materialized schema relationships carry `sourceDocuments`;
+  materialized relationships also carry `definedIn` and `extendedBy`.
+
+For example, inspect where a concept was defined and subsequently extended:
+
+```cypher
+MATCH (concept:Resource {uri: $conceptUri})
+RETURN concept.definedIn AS definedIn,
+       concept.extendedBy AS extendedBy,
+       concept.sourceDocuments AS sourceDocuments;
+```
+
+Resolve those document URIs to reproducible source records:
+
+```cypher
+MATCH (concept:Resource {uri: $conceptUri})
+UNWIND concept.sourceDocuments AS documentUri
+MATCH (document:OntologySourceDocument {uri: documentUri})
+RETURN document.uri,
+       document.fileName,
+       document.localPath,
+       document.sha256;
+```
+
+This intentionally avoids RDF statement reification. Assertion-level nodes can
+still be introduced for domains that require evidence, temporal validity, or
+statement-level approval workflows.
+
+OWL-property materialization and application relationship materialization are
+separate phases. The loader first derives the faithful ontology schema. The
+staging projection then uses `application_materialization.yaml` (or
+`ONTO2AI_MATERIALIZATION_CONFIG`) to select binary endpoints, move datatype
+property definitions to the relationship, retain `materialized_from` and
+`materialized_path` traceability, and suppress the structural class only from
+application views. It never deletes the source ontology structure.
 
 ## Prefix Management
 

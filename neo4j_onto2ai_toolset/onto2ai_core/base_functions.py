@@ -44,8 +44,13 @@ def _catalog_file_path(url: str) -> str | None:
     return None
 
 
+def resolve_rdf_file_path(url: str, ext: str = ".rdf") -> str:
+    """Resolve an ontology URI to its catalog-backed or mirrored local file."""
+    return _catalog_file_path(url) or url_to_filepath(url, ext)
+
+
 def get_rdf_data(url, ext=".rdf", local_only=False):
-    file_path = _catalog_file_path(url) or url_to_filepath(url, ext)
+    file_path = resolve_rdf_file_path(url, ext)
     if not os.path.exists(file_path):
         if local_only:
             raise FileNotFoundError(

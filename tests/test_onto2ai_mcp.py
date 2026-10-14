@@ -2,12 +2,18 @@ import unittest
 from unittest.mock import patch
 
 from neo4j_onto2ai_toolset.onto2ai_mcp import (
+    _generate_pydantic_strict,
     extract_domain_subset,
     MATERIALIZED_SCHEMA_OUTGOING_QUERY,
     MATERIALIZED_SCHEMA_QUERY,
     _neo4j_label_key_for_uri,
     preview_concept_neighborhood,
     search_ontology_concepts,
+)
+from neo4j_onto2ai_toolset.onto2ai_core.schema_types import (
+    DataModel,
+    Node,
+    Relationship,
 )
 
 
@@ -29,11 +35,101 @@ class MaterializedSchemaQueryTests(unittest.TestCase):
             "MATCH (source:owl__Class)-[r]->(c)",
             MATERIALIZED_SCHEMA_OUTGOING_QUERY,
         )
+        self.assertIn(
+            "coalesce(target.suppress_from_application, false) = false",
+            MATERIALIZED_SCHEMA_OUTGOING_QUERY,
+        )
+
+    def test_materialized_schema_query_returns_hybrid_provenance(self):
+        self.assertIn("r.sourceDocuments AS SourceDocuments", MATERIALIZED_SCHEMA_QUERY)
+        self.assertIn("r.definedIn AS DefinedIn", MATERIALIZED_SCHEMA_QUERY)
+        self.assertIn("r.extendedBy AS ExtendedBy", MATERIALIZED_SCHEMA_QUERY)
+
+    def test_materialized_schema_query_returns_union_range_metadata(self):
+        self.assertIn("r.range_kind AS RangeKind", MATERIALIZED_SCHEMA_QUERY)
+        self.assertIn("r.range_members AS RangeMembers", MATERIALIZED_SCHEMA_QUERY)
+        self.assertIn(
+            'NOT target.uri =~ "^N[0-9a-f]{32}$"',
+            MATERIALIZED_SCHEMA_OUTGOING_QUERY,
+        )
+
+    def test_pydantic_generation_combines_union_targets_without_changing_cardinality(self):
+        model = DataModel(
+            nodes=[
+                Node(label="Role"),
+                Node(label="Composition"),
+                Node(label="Situation"),
+            ],
+            relationships=[
+                Relationship(
+                    type="isObjectRoleIn",
+                    start_node_label="Role",
+                    end_node_label="Composition",
+                    cardinality="0..*",
+                    range_kind="union",
+                ),
+                Relationship(
+                    type="isObjectRoleIn",
+                    start_node_label="Role",
+                    end_node_label="Situation",
+                    cardinality="0..*",
+                    range_kind="union",
+                ),
+            ],
+        )
+
+        generated = _generate_pydantic_strict(model)
+
+        self.assertIn(
+            "is_object_role_in: List[Composition | Situation]", generated
+        )
+
+    def test_pydantic_generation_uses_most_specific_duplicate_range(self):
+        model = DataModel(
+            nodes=[
+                Node(label="crypto provider"),
+                Node(label="party"),
+                Node(label="agent"),
+            ],
+            relationships=[
+                Relationship(
+                    type="isPlayedBy",
+                    start_node_label="crypto provider",
+                    end_node_label="agent",
+                    cardinality="0..*",
+                ),
+                Relationship(
+                    type="isPlayedBy",
+                    start_node_label="crypto provider",
+                    end_node_label="party",
+                    cardinality="0..*",
+                ),
+                Relationship(
+                    type="rdfs__subClassOf",
+                    start_node_label="party",
+                    end_node_label="agent",
+                ),
+            ],
+        )
+
+        generated = _generate_pydantic_strict(model)
+
+        self.assertIn("is_played_by: List[Party]", generated)
+        self.assertNotIn("is_played_by: List[Agent]", generated)
 
     def test_source_ontology_mcp_tools_are_registered_callables(self):
         self.assertTrue(callable(search_ontology_concepts))
         self.assertTrue(callable(preview_concept_neighborhood))
         self.assertTrue(callable(extract_domain_subset))
+
+    def test_source_search_handles_lists_without_ranking_provenance_fields(self):
+        import inspect
+
+        search_source = inspect.getsource(search_ontology_concepts)
+
+        self.assertIn("apoc.convert.toJson(n[k])", search_source)
+        self.assertIn('NOT k IN ["sourceDocuments", "definedIn", "extendedBy"]', search_source)
+        self.assertNotIn("toString(n[k])", search_source)
 
     def test_named_individual_label_key_uses_canonical_prefixes(self):
         self.assertEqual(
@@ -82,6 +178,9 @@ class SourceConceptPreviewTests(unittest.IsolatedAsyncioTestCase):
                             "label": "Account",
                             "uri": "urn:test:Account",
                             "definition": "A financial account.",
+                            "source_documents": ["urn:doc:base", "urn:doc:extension"],
+                            "defined_in": ["urn:doc:base"],
+                            "extended_by": ["urn:doc:extension"],
                         }
                     ]
                 if name == "mcp_preview_concept_neighborhood":
@@ -115,6 +214,11 @@ class SourceConceptPreviewTests(unittest.IsolatedAsyncioTestCase):
                             "TargetClassLabel": "Party",
                             "TargetClassURI": "urn:test:Party",
                             "TargetClassDef": "A person or organization.",
+                            "SourceDocuments": ["urn:doc:base", "urn:doc:extension"],
+                            "DefinedIn": ["urn:doc:base"],
+                            "ExtendedBy": ["urn:doc:extension"],
+                            "RangeKind": "union",
+                            "RangeMembers": ["urn:test:Party", "urn:test:Organization"],
                         },
                     ]
                 raise AssertionError(f"Unexpected query name: {name}")
@@ -134,6 +238,11 @@ class SourceConceptPreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("string", classes)
         self.assertIn("Party", classes)
         self.assertEqual(result["relationships"][0]["relationship_type"], "hasOwner")
+        self.assertEqual(classes["Account"]["defined_in"], ["urn:doc:base"])
+        self.assertEqual(
+            result["relationships"][0]["extended_by"], ["urn:doc:extension"]
+        )
+        self.assertEqual(result["relationships"][0]["range_kind"], "union")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,14 @@
+suppressed_structural_classes:
+  - https://www.omg.org/spec/Commons/RolesAndCompositions/Composition
+
+relationship_materializations:
+  - name: situation-participation
+    enabled: true
+    structure_class: https://www.omg.org/spec/Commons/PartiesAndSituations/Situation
+    source_property: https://www.omg.org/spec/Commons/PartiesAndSituations/hasActor
+    target_property: https://www.omg.org/spec/Commons/PartiesAndSituations/hasUndergoer
+    relationship_type: participatesWith
+    relationship_uri: http://www.onto2ai-toolset.com/materialization/situation-participation
+    definition: Relates an actor to an undergoer through a situation without materializing the situation as an application node.
+    include_properties: all
+    suppress_structure_class: true

@@ -507,7 +507,9 @@ function initGraph() {
                     margin: 4
                 },
                     new go.Binding("stroke", "isLight", (light) => light ? "#475569" : "#94a3b8").ofModel(),
-                    new go.Binding("text", "relationship"))
+                    new go.Binding("text", "relationshipLabel", (label, obj) =>
+                        label || obj.part.data.relationship
+                    ))
             )
         );
 
@@ -744,6 +746,40 @@ async function onNodeDoubleClick(node) {
 /**
  * Display node properties in the right panel
  */
+function renderProvenanceProperties(props) {
+    const fields = [
+        ['definedIn', 'Defined in'],
+        ['extendedBy', 'Extended by'],
+        ['sourceDocuments', 'Source documents']
+    ];
+    let items = '';
+
+    for (const [key, label] of fields) {
+        const rawValue = props[key];
+        const values = Array.isArray(rawValue)
+            ? rawValue.filter(Boolean)
+            : rawValue ? [rawValue] : [];
+        if (values.length === 0) continue;
+
+        items += `
+            <div class="property-item">
+                <div class="property-label">${label}</div>
+                <div class="property-value provenance-documents">
+                    ${values.map(value => `<div>${escapeHtml(String(value))}</div>`).join('')}
+                </div>
+            </div>
+        `;
+    }
+
+    if (!items) return '';
+    return `
+        <div class="mt-4 pt-2 border-t border-slate-700">
+            <h4 class="text-xs uppercase text-slate-500 font-bold mb-2">Provenance</h4>
+            ${items}
+        </div>
+    `;
+}
+
 function showNodeProperties(data) {
     const container = document.getElementById('properties-content');
     const props = data.properties || {};
@@ -757,7 +793,7 @@ function showNodeProperties(data) {
     `;
 
     // Filtered properties (exclude already shown or technical)
-    const technicalFields = ['key', 'category', 'isCenter', 'sourceOntology', '__gohashid', 'materialized', 'rdfs__label', 'uri', 'skos__definition'];
+    const technicalFields = ['key', 'category', 'isCenter', 'sourceOntology', '__gohashid', 'materialized', 'rdfs__label', 'uri', 'skos__definition', 'sourceDocuments', 'definedIn', 'extendedBy'];
 
     // Core fields
     if (data.uri) {
@@ -779,6 +815,8 @@ function showNodeProperties(data) {
             </div>
         `;
     }
+
+    html += renderProvenanceProperties(props);
 
     // Dynamic fields from data.properties
     let dynamicFieldsHtml = '';
@@ -826,7 +864,7 @@ function showLinkProperties(data) {
             </div>
     `;
 
-    const technicalFields = ['from', 'to', 'relationship', 'uri', 'skos__definition', 'materialized', 'materialized_path', '_rel_type', '__gohashid'];
+    const technicalFields = ['from', 'to', 'relationship', 'uri', 'skos__definition', 'materialized', 'materialized_path', '_rel_type', '__gohashid', 'sourceDocuments', 'definedIn', 'extendedBy'];
 
     if (data.uri) {
         html += `
@@ -847,6 +885,38 @@ function showLinkProperties(data) {
             </div>
         `;
     }
+
+    const relationshipProperties = Array.isArray(data.relationshipProperties)
+        ? data.relationshipProperties
+        : [];
+    if (relationshipProperties.length) {
+        html += `
+            <div class="mt-4 pt-2 border-t border-slate-700">
+                <h4 class="text-xs uppercase text-slate-500 font-bold mb-2">Relationship Properties</h4>
+                ${relationshipProperties.map((property) => `
+                    <div class="property-item">
+                        <div class="property-label">${escapeHtml(property.name || 'property')}</div>
+                        <div class="property-value">
+                            ${escapeHtml(property.type || 'string')}
+                            ${property.cardinality ? ` [${escapeHtml(property.cardinality)}]` : ''}
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+        `;
+    }
+
+    if (data.applicationMaterialized) {
+        html += `
+            <div class="property-item">
+                <div class="property-label">Materialized From</div>
+                <div class="property-value">${escapeHtml(data.materializedFrom || 'configured ontology structure')}</div>
+            </div>
+        `;
+    }
+
+
+    html += renderProvenanceProperties(props);
 
     // Dynamic fields from data.properties
     let dynamicFieldsHtml = '';

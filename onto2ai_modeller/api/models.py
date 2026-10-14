@@ -24,6 +24,12 @@ class RelationshipInfo(BaseModel):
     uri: Optional[str] = None
     cardinality: Optional[str] = None
     requirement: Optional[str] = None
+    range_kind: Optional[str] = None
+    range_members: List[str] = Field(default_factory=list)
+    properties: List[Dict[str, Any]] = Field(default_factory=list)
+    application_materialized: bool = False
+    materialized_from: Optional[str] = None
+    materialized_path: List[str] = Field(default_factory=list)
 
 
 class ClassSchema(BaseModel):

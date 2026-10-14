@@ -27,6 +27,11 @@ class Relationship(BaseModel):
     unique: bool = False
     description: Optional[str] = None
     uri: Optional[str] = None
+    range_kind: Optional[str] = None
+    range_members: List[str] = Field(default_factory=list)
+    application_materialized: bool = False
+    materialized_from: Optional[str] = None
+    materialized_path: List[str] = Field(default_factory=list)
 
 class DataModel(BaseModel):
     nodes: List[Node] = []

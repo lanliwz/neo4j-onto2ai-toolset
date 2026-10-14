@@ -1,6 +1,41 @@
 from neo4j_onto2ai_toolset.onto2ai_utility import Neo4jDatabase
 from neo4j_onto2ai_toolset.onto2ai_logger_config import logger
 
+
+RDF_LIST_MAX_DEPTH = 100
+
+
+def _expand_class_expression(expression_variable: str) -> str:
+    """Expand a direct target or an owl:unionOf RDF list safely."""
+    return f"""
+    CALL ({expression_variable}) {{
+      WITH {expression_variable}
+      WHERE NOT ({expression_variable})-[:owl__unionOf]->()
+      RETURN {expression_variable} AS targetNode,
+             null AS rangeKind,
+             [{expression_variable}.uri] AS rangeMembers
+
+      UNION
+
+      WITH {expression_variable}
+      MATCH ({expression_variable})-[:owl__unionOf]->(listHead)
+      CALL apoc.path.expandConfig(listHead, {{
+        relationshipFilter: "rdf__rest>",
+        minLevel: 0,
+        maxLevel: {RDF_LIST_MAX_DEPTH},
+        uniqueness: "NODE_GLOBAL",
+        bfs: true
+      }}) YIELD path
+      WITH last(nodes(path)) AS listCell
+      MATCH (listCell)-[:rdf__first]->(member:Resource)
+      WITH collect(DISTINCT member) AS members
+      UNWIND members AS targetNode
+      RETURN targetNode,
+             "union" AS rangeKind,
+             apoc.coll.sort([member IN members | member.uri]) AS rangeMembers
+    }}
+    """
+
 def normalize_xsd_primitive_datatypes(db: Neo4jDatabase):
     """
     Ensure primitive XSD datatype resources are materialized as rdfs__Datatype
@@ -38,7 +73,7 @@ def materialize_properties(db: Neo4jDatabase, property_meta_type: str):
              CASE WHEN onp:owl__FunctionalProperty THEN "0..1" ELSE "0..*" END
          END AS cardinality
     
-    WITH n, relType, onp, res, targetNode, cardinality,
+    WITH n, relType, onp, res, targetNode, rangeKind, rangeMembers, relSources, cardinality,
          CASE 
            WHEN cardinality = "1" THEN "Mandatory"
            WHEN cardinality STARTS WITH "0.." THEN "Optional"
@@ -52,13 +87,20 @@ def materialize_properties(db: Neo4jDatabase, property_meta_type: str):
     # 1. Materialize relationships from rdfs:domain and rdfs:range
     domain_range_query = f"""
     MATCH (n:owl__Class)<-[d:rdfs__domain]-(op:{property_meta_type})-[r:rdfs__range]->(c:Resource)
+    {_expand_class_expression("c")}
     WITH n, op, c, d, r,
+         targetNode, rangeKind, rangeMembers,
          last(split(last(split(op.uri, '#')), '/')) AS relType
-    WITH n, relType, op, c, d, r,
-         CASE WHEN op:owl__FunctionalProperty THEN "0..1" ELSE "0..*" END AS cardinality
-    WITH n, relType, op, c, d, r, cardinality,
+    WITH n, relType, op, c, d, r, targetNode, rangeKind, rangeMembers,
+         CASE WHEN op:owl__FunctionalProperty THEN "0..1" ELSE "0..*" END AS cardinality,
+         apoc.coll.toSet(
+           coalesce(op.sourceDocuments, []) +
+           coalesce(d.sourceDocuments, []) +
+           coalesce(r.sourceDocuments, [])
+         ) AS relSources
+    WITH n, relType, op, c, d, r, targetNode, rangeKind, rangeMembers, cardinality, relSources,
          CASE WHEN cardinality STARTS WITH "0" THEN "Optional" ELSE "Mandatory" END AS requirement
-    CALL apoc.merge.relationship(n, relType, {{uri: op.uri}}, {{}}, c, {{}})
+    CALL apoc.merge.relationship(n, relType, {{uri: op.uri}}, {{}}, targetNode, {{}})
     YIELD rel
     SET rel += properties(op),
         rel.inferred = true,
@@ -72,25 +114,39 @@ def materialize_properties(db: Neo4jDatabase, property_meta_type: str):
         END,
         rel.materialized = true,
         rel.property_type = '{property_meta_type}',
-        rel.inferred_by = 'domain-range'
+        rel.inferred_by = 'domain-range',
+        rel.range_kind = rangeKind,
+        rel.range_members = CASE WHEN rangeKind = "union" THEN rangeMembers ELSE null END,
+        rel.sourceDocuments = relSources,
+        rel.definedIn = coalesce(op.definedIn, []),
+        rel.extendedBy = [source IN relSources WHERE NOT source IN coalesce(op.definedIn, [])]
     DELETE d, r
     """
 
     # 2. Materialize relationships from OWL Restrictions
     restriction_query = f"""
-    MATCH (n:owl__Class)-[:rdfs__subClassOf]->(res:owl__Restriction)-[:owl__onProperty]->(onp:{property_meta_type})
-    OPTIONAL MATCH (res)-[:owl__someValuesFrom|owl__allValuesFrom|owl__onClass|owl__onDataRange]->(des:Resource)
+    MATCH (n:owl__Class)-[sub:rdfs__subClassOf]->(res:owl__Restriction)-[on_property:owl__onProperty]->(onp:{property_meta_type})
+    OPTIONAL MATCH (res)-[value_rel:owl__someValuesFrom|owl__allValuesFrom|owl__onClass|owl__onDataRange]->(des:Resource)
     OPTIONAL MATCH (res)-[r_some:owl__someValuesFrom]->()
 
     WITH n, onp, des, res, r_some IS NOT NULL AS hasSome,
+         apoc.coll.toSet(
+           coalesce(onp.sourceDocuments, []) +
+           coalesce(res.sourceDocuments, []) +
+           coalesce(sub.sourceDocuments, []) +
+           coalesce(on_property.sourceDocuments, []) +
+           coalesce(value_rel.sourceDocuments, [])
+         ) AS relSources,
          last(split(last(split(onp.uri, '#')), '/')) AS relType
     
-    WITH n, relType, onp, res, hasSome,
-         coalesce(des, head([target IN [(onp)-[:rdfs__range]->(t) | t] | target])) AS targetNode
+    WITH n, relType, onp, res, hasSome, relSources,
+         coalesce(des, head([target IN [(onp)-[:rdfs__range]->(t) | t] | target])) AS targetExpression
          
-    WHERE targetNode IS NOT NULL OR des IS NOT NULL
+    WHERE targetExpression IS NOT NULL
+
+    {_expand_class_expression("targetExpression")}
     
-    WITH n, relType, onp, res, targetNode, hasSome,
+    WITH n, relType, onp, res, targetNode, rangeKind, rangeMembers, hasSome, relSources,
     {CARDINALITY_LOGIC}
 
     CALL apoc.merge.relationship(n, relType, {{uri: onp.uri}}, {{}}, targetNode, {{}})
@@ -107,7 +163,12 @@ def materialize_properties(db: Neo4jDatabase, property_meta_type: str):
         END,
         rel.materialized = true,
         rel.property_type = '{property_meta_type}',
-        rel.inferred_by = 'restriction'
+        rel.inferred_by = 'restriction',
+        rel.range_kind = rangeKind,
+        rel.range_members = CASE WHEN rangeKind = "union" THEN rangeMembers ELSE null END,
+        rel.sourceDocuments = relSources,
+        rel.definedIn = coalesce(onp.definedIn, []),
+        rel.extendedBy = [source IN relSources WHERE NOT source IN coalesce(onp.definedIn, [])]
     
     WITH res
     SET res.materialized = true

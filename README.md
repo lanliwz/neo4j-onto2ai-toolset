@@ -35,6 +35,71 @@ Onto2AI Toolset helps ontology engineers, data modelers, and AI engineers:
 - generate implementation artifacts such as database constraints, query context, and application code models
 - keep ontology, schema, API, and runtime data aligned to a single semantic foundation
 
+## Application Relationship Materialization
+
+Onto2AI distinguishes ontology structure from the application projection. OWL
+classes remain available in the source ontology, while configured structural
+patterns can become native, attributed Neo4j relationships in staging, UML,
+schema prompts, and generated code models.
+
+The default profile is
+`neo4j_onto2ai_toolset/application_materialization.yaml`. Override it per
+deployment without changing code:
+
+```bash
+export ONTO2AI_MATERIALIZATION_CONFIG=/path/to/application_materialization.yaml
+```
+
+A rule identifies the structural class, its source and target endpoint
+properties, the generated relationship type, and which scalar properties move
+onto the relationship:
+
+```yaml
+relationship_materializations:
+  - name: situation-participation
+    enabled: true
+    structure_class: https://www.omg.org/spec/Commons/PartiesAndSituations/Situation
+    source_property: https://www.omg.org/spec/Commons/PartiesAndSituations/hasActor
+    target_property: https://www.omg.org/spec/Commons/PartiesAndSituations/hasUndergoer
+    relationship_type: participatesWith
+    include_properties: all
+    suppress_structure_class: true
+```
+
+Structural scaffolding that has no useful standalone application identity can
+also be omitted explicitly from UML and generated code views:
+
+```yaml
+suppressed_structural_classes:
+  - https://www.omg.org/spec/Commons/RolesAndCompositions/Composition
+```
+
+Projection is non-destructive. The ontology structure remains in the model
+database for provenance and semantic review. A structure named by a
+relationship-materialization rule is suppressed only after both configured
+endpoints resolve and the application relationship is created. Entries under
+`suppressed_structural_classes` are always omitted from application views;
+use that list only for ontology scaffolding that should never become an
+application node. Ambiguous or incomplete relationship patterns remain visible.
+
+UML Diagram and Pydantic Models use the same normalized application schema.
+Both views:
+
+- exclude configured structural classes while retaining them in the ontology
+- follow the selected classes toward their ancestors without pulling sibling classes
+- consolidate repeated predicates and keep the most specific compatible range
+- preserve unrelated alternative ranges as unions instead of silently dropping one
+- render application class references with valid Python class names
+
+For example, an inherited `isPlayedBy` range of both `Agent` and its subclass
+`Party` is shown once as `Party`, while the generated field is
+`List[Party]`. The inheritance chain remains visible in UML and becomes the
+corresponding Pydantic base-class chain.
+
+Use the MCP tool `materialize_application_model` to reapply the current profile
+to an existing staging database. New `staging_materialized_schema` extractions
+apply it automatically.
+
 ## Scope
 This repository is scoped to ontology-centric workflows:
 - ontology load and materialization
@@ -136,7 +201,7 @@ python -m neo4j_onto2ai_toolset.onto2ai_loader load --uri <ontology_iri> --no-re
 # or load a known preset, such as the default FIBO domain slice
 python -m neo4j_onto2ai_toolset.onto2ai_loader load --preset default-domains --no-reset
 
-# for a reproducible FIBO load, record the immutable upstream release and commit
+# record provenance for content selected through a catalog or local files
 python -m neo4j_onto2ai_toolset.onto2ai_loader load \
   --preset default-domains --no-reset \
   --source-version <fibo_release> --source-commit <upstream_commit>
@@ -144,12 +209,66 @@ python -m neo4j_onto2ai_toolset.onto2ai_loader load \
 
 The loader requires an explicit ontology URI or preset. `load` resets the configured target database by default, so use `--no-reset` unless a clean replacement was explicitly requested and the target database has been confirmed. You can use it to bring well-known ontologies into the graph-backed workbench, inspect them, and prepare them for subset extraction and downstream ontology design.
 
+#### Reproducible FIBO 2026 Q2 Load
+
+`--source-version` and `--source-commit` record provenance; they do not select
+the RDF files. Pin the content by downloading the release archive and setting
+`ONTOLOGY_CATALOG_PATH` to its OASIS catalog:
+
+```bash
+FIBO_RELEASE=master_2026Q2
+FIBO_COMMIT=f59157fe156e3d91b1c045222d0a7dc06b7d78a2
+FIBO_DIR="${TMPDIR:-/tmp}/fibo-${FIBO_RELEASE}"
+
+mkdir -p "$FIBO_DIR" "$FIBO_DIR/dependencies"
+curl -L \
+  "https://github.com/edmcouncil/fibo/archive/refs/tags/${FIBO_RELEASE}.tar.gz" \
+  -o "$FIBO_DIR/fibo.tar.gz"
+tar -xzf "$FIBO_DIR/fibo.tar.gz" --strip-components=1 -C "$FIBO_DIR"
+
+export ONTOLOGY_CATALOG_PATH="$FIBO_DIR/catalog-v001.xml"
+export ONTOLOGY_ROOT_PATH="$FIBO_DIR/dependencies"
+
+python -m neo4j_onto2ai_toolset.onto2ai_loader load \
+  --preset default-domains \
+  --reset \
+  --source-version "$FIBO_RELEASE" \
+  --source-commit "$FIBO_COMMIT"
+```
+
+The catalog pins FIBO documents to the downloaded tag. Imported OMG Commons
+and LCC documents that are not in the FIBO archive are downloaded into the
+separate dependency directory. After that cache is complete, repeatable
+offline runs can add `--local-files-only`.
+
 Every successful load records an `Onto2AILoadProvenance` node in the target
 database and the same source metadata in loader history. The record includes
 the selected preset, detected or supplied source version, optional upstream
 commit, newest RDF modification timestamp, document count, and a deterministic
 SHA-256 fingerprint of the exact source documents. A rolling FIBO
 `master/latest` load is identified as rolling even when no override is given.
+
+The loader also keeps hybrid source provenance in the model graph. Each RDF
+source is registered as an `OntologySourceDocument` with its local path, hash,
+size, and ontology IRI. Resources expose `definedIn`, `extendedBy`, and
+`sourceDocuments`; materialized schema relationships expose the same fields.
+This supports source tracing in Modeller and MCP without creating an assertion
+node for every RDF triple.
+
+Display the version currently loaded in Neo4j:
+
+```cypher
+MATCH (load:Onto2AILoadProvenance)
+RETURN load.sourceFamily AS source,
+       load.sourceVersion AS version,
+       load.sourceCommit AS commit,
+       load.loadedAt AS loadedAt,
+       load.status AS status,
+       load.sourceDocumentCount AS documents,
+       load.contentSha256 AS contentSha256
+ORDER BY load.loadedAt DESC
+LIMIT 1;
+```
 
 ### Packaging
 Build the core toolset from the repository root:
