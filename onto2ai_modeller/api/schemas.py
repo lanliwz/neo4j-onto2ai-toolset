@@ -487,6 +487,7 @@ def results_to_graph_data(results: List[Dict[str, Any]], query: Optional[str] = 
             "from": from_key,
             "to": to_key,
             "relationship": rel_type,
+            "relationshipLabel": rel.get("rdfs__label") or rel_type,
             "uri": rel.get("uri"),
             "definition": rel.get("skos__definition"),
             "properties": {k: v for k, v in rel.items() if not k.startswith("_")}
@@ -1107,6 +1108,7 @@ async def get_class_schema(class_name: str):
           c.skos__definition AS SourceClassDef,
           size([(c)<-[:rdf__type]-(i:owl__NamedIndividual) | i]) AS SourceIndividualCount,
           type(r) AS RelType,
+          coalesce(r.rdfs__label, type(r)) AS RelLabel,
           r.uri AS RelURI,
           r.skos__definition AS RelDef,
           coalesce(r.cardinality, "0..1") AS Cardinality,
@@ -1141,6 +1143,7 @@ async def get_class_schema(class_name: str):
           source.skos__definition AS SourceClassDef,
           size([(source)<-[:rdf__type]-(si:owl__NamedIndividual) | si]) AS SourceIndividualCount,
           type(r) AS RelType,
+          coalesce(r.rdfs__label, type(r)) AS RelLabel,
           r.uri AS RelURI,
           r.skos__definition AS RelDef,
           coalesce(r.cardinality, "0..1") AS Cardinality,
@@ -1187,6 +1190,7 @@ async def get_class_schema(class_name: str):
                 source_class=src_label,
                 source_class_uri=row["SourceClassURI"] or "",
                 relationship_type=row["RelType"],
+                relationship_label=row.get("RelLabel") or row["RelType"],
                 target_class=tgt_label,
                 target_class_uri=row["TargetClassURI"] or "",
                 definition=row.get("RelDef"),
@@ -1263,6 +1267,7 @@ def data_model_to_graph_data(dm: dict) -> GraphData:
                 "from": src_label,
                 "to": tgt_label,
                 "relationship": prop.get("name"),
+                "relationshipLabel": prop.get("name"),
                 "uri": prop.get("uri"),
                 "definition": prop.get("description"),
                 "cardinality": prop.get("cardinality"),
@@ -1284,6 +1289,7 @@ def data_model_to_graph_data(dm: dict) -> GraphData:
             "from": src_label,
             "to": tgt_label,
             "relationship": rel.get("type"),
+            "relationshipLabel": rel.get("type"),
             "uri": rel.get("uri"),
             "definition": rel.get("description")
         })

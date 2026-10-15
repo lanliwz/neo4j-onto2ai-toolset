@@ -41,6 +41,10 @@ class MaterializedSchemaQueryTests(unittest.TestCase):
         )
 
     def test_materialized_schema_query_returns_hybrid_provenance(self):
+        self.assertIn(
+            "coalesce(r.rdfs__label, type(r)) AS RelLabel",
+            MATERIALIZED_SCHEMA_QUERY,
+        )
         self.assertIn("r.sourceDocuments AS SourceDocuments", MATERIALIZED_SCHEMA_QUERY)
         self.assertIn("r.definedIn AS DefinedIn", MATERIALIZED_SCHEMA_QUERY)
         self.assertIn("r.extendedBy AS ExtendedBy", MATERIALIZED_SCHEMA_QUERY)
@@ -205,6 +209,7 @@ class SourceConceptPreviewTests(unittest.IsolatedAsyncioTestCase):
                             "SourceClassURI": "urn:test:Account",
                             "SourceClassDef": "A financial account.",
                             "RelType": "hasOwner",
+                            "RelLabel": "has owner",
                             "RelURI": "urn:test:hasOwner",
                             "RelDef": "Connects an account to its owner.",
                             "Cardinality": "1..*",
@@ -238,6 +243,7 @@ class SourceConceptPreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("string", classes)
         self.assertIn("Party", classes)
         self.assertEqual(result["relationships"][0]["relationship_type"], "hasOwner")
+        self.assertEqual(result["relationships"][0]["relationship_label"], "has owner")
         self.assertEqual(classes["Account"]["defined_in"], ["urn:doc:base"])
         self.assertEqual(
             result["relationships"][0]["extended_by"], ["urn:doc:extension"]

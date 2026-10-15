@@ -2,9 +2,11 @@ import unittest
 
 from onto2ai_modeller.api.models import GraphData
 from onto2ai_modeller.api.schemas import (
+    data_model_to_graph_data,
     _map_pydantic_attr_type,
     _normalize_source_search_results,
     _normalize_uml_relationship_attributes,
+    results_to_graph_data,
 )
 
 
@@ -87,3 +89,54 @@ class UmlPydanticNormalizationTests(unittest.TestCase):
                 for link in normalized.links
             },
         )
+
+
+class OntologyRelationshipLabelTests(unittest.TestCase):
+    def test_neo4j_graph_links_include_explicit_relationship_label(self):
+        graph = results_to_graph_data(
+            [
+                {
+                    "source": {
+                        "_type": "node",
+                        "_id": "source-id",
+                        "_labels": ["owl__Class"],
+                        "rdfs__label": "account",
+                    },
+                    "relationship": {
+                        "_type": "relationship",
+                        "_id": "relationship-id",
+                        "_rel_type": "isProvidedBy",
+                        "_start": "source-id",
+                        "_end": "target-id",
+                        "rdfs__label": "is provided by",
+                    },
+                    "target": {
+                        "_type": "node",
+                        "_id": "target-id",
+                        "_labels": ["owl__Class"],
+                        "rdfs__label": "account provider",
+                    },
+                }
+            ]
+        )
+
+        self.assertEqual(graph.links[0]["relationshipLabel"], "is provided by")
+
+    def test_data_model_graph_links_include_explicit_relationship_label(self):
+        graph = data_model_to_graph_data(
+            {
+                "nodes": [
+                    {"label": "account", "properties": []},
+                    {"label": "party", "properties": []},
+                ],
+                "relationships": [
+                    {
+                        "type": "hasHolder",
+                        "start_node_label": "account",
+                        "end_node_label": "party",
+                    }
+                ],
+            }
+        )
+
+        self.assertEqual(graph.links[0]["relationshipLabel"], "hasHolder")

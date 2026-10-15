@@ -454,6 +454,7 @@ function renderSourcePreviewGraph(data) {
                 from: rel.source_uri || rel.source_class,
                 to: rel.target_uri || rel.target_class,
                 relationship: rel.relationship_type,
+                relationshipLabel: rel.relationship_label || rel.relationship_type,
                 uri: rel.relationship_uri || '',
                 definition: rel.definition || '',
                 cardinality: rel.cardinality || '',

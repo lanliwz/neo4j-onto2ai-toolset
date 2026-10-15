@@ -18,6 +18,7 @@ class RelationshipInfo(BaseModel):
     source_class: str
     source_class_uri: str
     relationship_type: str
+    relationship_label: Optional[str] = None
     target_class: str
     target_class_uri: str
     definition: Optional[str] = None

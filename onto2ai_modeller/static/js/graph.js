@@ -507,8 +507,8 @@ function initGraph() {
                     margin: 4
                 },
                     new go.Binding("stroke", "isLight", (light) => light ? "#475569" : "#94a3b8").ofModel(),
-                    new go.Binding("text", "relationshipLabel", (label, obj) =>
-                        label || obj.part.data.relationship
+                    new go.Binding("text", "", (data) =>
+                        data?.relationshipLabel || data?.relationship || ""
                     ))
             )
         );
