@@ -24,7 +24,6 @@ from neo4j_onto2ai_toolset.onto2ai_core.application_materializer import (
     materialize_application_relationships,
     project_data_model,
 )
-from neo4j_onto2ai_toolset.onto2ai_utility import get_full_schema, get_schema
 
 mcp = FastMCP("Onto2AI")
 
@@ -36,7 +35,6 @@ def _open_staging_reader(database: Optional[str] = None):
 
 def to_camel_case(text):
     if not text: return text
-    import re
     text_str = str(text)
     
     # Check for all caps
@@ -1868,36 +1866,14 @@ async def generate_schema_code(
     - 'pydantic': Python Pydantic v2 models.
     - 'sql': Oracle-compatible DDL.
     - 'neo4j': Cypher CREATE CONSTRAINT/INDEX statements.
-    - 'graph_schema': Textual description of the graph schema (Labels, Relationships, Metadata).
+    - 'graph_schema': Markdown rendered from the same model as the generated code.
+      For a full database description, use generate_neo4j_schema_description.
     """
-    if target_type == "graph_schema":
-        from neo4j_onto2ai_toolset.onto2ai_tool_config import get_staging_db, semanticdb
-        db = get_staging_db(database) if database else semanticdb
-        try:
-            if not class_names:
-                return get_full_schema(db)
-            
-            if isinstance(class_names, str):
-                class_names = [class_names]
-            
-            # If specific classes requested, we construct the schema description iteratively
-            parts = []
-            for cls in class_names:
-                parts.append(get_schema(start_node=cls, db=db))
-            
-            return "\n\n".join(parts)
-        except Exception as e:
-            logger.error(f"Error generating graph schema: {e}")
-            return f"Error: {e}"
-        finally:
-            if database:
-                db.close()
-
     try:
-        # 1. Extract base model deterministically from ontology metadata.
         data_model = await extract_data_model(class_names, database=database)
 
-        # Deterministic strict-parity Pydantic generation from extracted DataModel.
+        if target_type == "graph_schema":
+            return _format_schema_prompt_markdown(data_model)
         if target_type == "pydantic":
             return _generate_pydantic_strict(data_model)
             
@@ -2308,7 +2284,6 @@ async def staging_materialized_schema(
             if label == uri: return True
             if uri.startswith('_:'): return True
             # Often blank nodes start with 'N' followed by hex
-            import re
             if re.match(r'^N[0-9a-f]{10,}$', uri): return True
             return False
 
@@ -3067,7 +3042,6 @@ async def generate_neo4j_schema_description(
 def cli_main():
     """Console entrypoint for running the Onto2AI MCP server."""
     # Support HTTP transport if requested via command line
-    import sys
     if len(sys.argv) > 1 and sys.argv[1] == "http":
         port = 8082
         if len(sys.argv) > 2:

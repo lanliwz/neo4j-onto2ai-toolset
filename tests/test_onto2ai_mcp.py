@@ -4,6 +4,8 @@ from unittest.mock import patch
 from neo4j_onto2ai_toolset.onto2ai_mcp import (
     _generate_pydantic_strict,
     extract_domain_subset,
+    generate_neo4j_schema_description,
+    generate_schema_code,
     MATERIALIZED_SCHEMA_OUTGOING_QUERY,
     MATERIALIZED_SCHEMA_QUERY,
     _neo4j_label_key_for_uri,
@@ -249,6 +251,27 @@ class SourceConceptPreviewTests(unittest.IsolatedAsyncioTestCase):
             result["relationships"][0]["extended_by"], ["urn:doc:extension"]
         )
         self.assertEqual(result["relationships"][0]["range_kind"], "union")
+
+
+class GraphSchemaGenerationTests(unittest.IsolatedAsyncioTestCase):
+    @patch("neo4j_onto2ai_toolset.onto2ai_mcp.extract_data_model")
+    async def test_graph_schema_matches_full_description(self, extract):
+        extract.return_value = DataModel(nodes=[Node(label="Account")])
+
+        result = await generate_schema_code(target_type="graph_schema", database="stagingdb")
+        description = await generate_neo4j_schema_description(database="stagingdb")
+
+        self.assertEqual(result, description)
+        self.assertIn("## Section 5: Enumeration Members", result)
+
+    @patch("neo4j_onto2ai_toolset.onto2ai_mcp.extract_data_model")
+    async def test_graph_schema_passes_class_scope_to_extractor(self, extract):
+        extract.return_value = DataModel(nodes=[Node(label="Account")])
+
+        result = await generate_schema_code(["Account"], "graph_schema", "stagingdb")
+
+        extract.assert_awaited_once_with(["Account"], database="stagingdb")
+        self.assertIn("| Account |", result)
 
 
 if __name__ == "__main__":

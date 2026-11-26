@@ -73,9 +73,9 @@ Generates a structured Markdown summary with five sections:
 5. **Enumeration Members** — explicit table of `owl__NamedIndividual` members grouped by class.
 
 #### Other Tools
-- **`generate_schema_code` (target_type='graph_schema')**: Invokes the schema description logic for a deployment-ready representation.
+- **`generate_schema_code` (target_type='graph_schema')**: Uses the same Markdown renderer as `generate_neo4j_schema_description` and accepts `class_names` to scope extraction. Use `generate_neo4j_schema_description` for the full database artifact.
 - **`generate_neo4j_schema_constraint`**: Emits datatype `IS NOT NULL` constraints, `IS UNIQUE` constraints for ontology properties marked unique, and enum-aware mandatory relationship comments.
-- **`extract_data_model`**: Deterministic base for graph schema, code models, constraints, and documentation. Use this before generated artifacts.
+- **`extract_data_model`**: Deterministic base for graph schema descriptions and application code models.
 - **`generate_shacl_for_modelling`**: SHACL-oriented validation artifact generation from the extracted model.
 
 ## Maintenance & Debugging
