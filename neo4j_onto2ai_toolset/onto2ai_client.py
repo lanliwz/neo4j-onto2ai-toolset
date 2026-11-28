@@ -42,6 +42,8 @@ class Onto2AIClient:
                 return ChatGoogleGenerativeAI(model=self.model_name, google_api_key=api_key)
 
         # Default/Fallback to OpenAI
+        if self.model_name.startswith(("gpt-6", "gpt-5.6")) or self.model_name.endswith("-pro"):
+            return ChatOpenAI(model=self.model_name, use_responses_api=True)
         return ChatOpenAI(model=self.model_name)
 
     async def connect(self):

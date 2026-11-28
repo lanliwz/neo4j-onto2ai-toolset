@@ -58,6 +58,7 @@ This is the canonical environment-variable contract for Onto2AI Engineer runtime
 - CLI shorthand `--model gpt` maps to `gpt-5.4-mini`.
 - CLI shorthand `--model gemini` maps to `gemini-3.5-flash`.
 - Populates the UI model list from `llm.available` in `ONTO2AI_MODELLER_CONFIG`.
+- **OpenAI rates** opens a searchable snapshot of OpenAI's public catalog and standard USD rates. Refresh `onto2ai_modeller/static/openai-model-catalog.json` against the [model catalog](https://developers.openai.com/api/docs/models/all) and [pricing reference](https://developers.openai.com/api/docs/pricing) when models or rates change.
 
 Example Modeller config:
 

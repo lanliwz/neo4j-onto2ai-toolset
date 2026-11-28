@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Onto2AI Modeller</title>
-    <link rel="stylesheet" href="/static/css/styles.css?v=18">
+    <link rel="stylesheet" href="/static/css/styles.css?v=20">
     <script src="https://unpkg.com/gojs/release/go.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/lib/marked.umd.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
@@ -33,9 +33,11 @@
             <div class="header-right">
                 <div class="llm-selector-container">
                     <span class="llm-label">Model:</span>
-                    <select id="llm-selector" class="llm-select">
+                    <select id="llm-selector" class="llm-select" aria-label="Chat model" aria-describedby="selected-model-rate">
                         <!-- Populated dynamically -->
                     </select>
+                    <button type="button" id="open-model-catalog" class="model-catalog-button">OpenAI rates</button>
+                    <span id="selected-model-rate" class="selected-model-rate" role="status"></span>
                 </div>
                 <button id="theme-toggle" class="theme-toggle" title="Toggle Theme">
                     <span class="dark-icon">🌙</span>
@@ -44,6 +46,25 @@
                 <span class="status-indicator" id="status">● Connected</span>
             </div>
         </header>
+
+        <dialog id="model-catalog" class="model-catalog" aria-labelledby="model-catalog-title">
+            <header>
+                <h2 id="model-catalog-title">OpenAI API models</h2>
+                <form method="dialog"><button class="model-catalog-button">Close</button></form>
+            </header>
+            <p id="model-catalog-date"></p>
+            <p>Standard USD rates. Access varies by API project. See
+                <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer">OpenAI pricing</a>
+                for other tiers, fees, and promotions.</p>
+            <input id="model-catalog-search" type="search" placeholder="Filter by model or category" aria-label="Filter OpenAI models" autofocus>
+            <p id="model-catalog-status" role="status"></p>
+            <div class="model-catalog-results">
+                <table>
+                    <thead><tr><th scope="col">Model</th><th scope="col">Category / status</th><th scope="col">Rates</th></tr></thead>
+                    <tbody id="model-catalog-rows"></tbody>
+                </table>
+            </div>
+        </dialog>
 
         <!-- Main Content -->
         <main class="main-content">
@@ -259,7 +280,7 @@
     </div>
 
     <script src="/static/js/graph.js?v=25"></script>
-    <script src="/static/js/app.js?v=21"></script>
+    <script src="/static/js/app.js?v=23"></script>
 </body>
 
 </html>

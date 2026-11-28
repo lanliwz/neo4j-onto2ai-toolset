@@ -130,13 +130,20 @@ body {
 }
 
 .llm-selector-container {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--spacing-sm);
     background: var(--bg-tertiary);
     padding: 4px 8px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-color);
+}
+
+.selected-model-rate {
+    grid-column: 1 / -1;
+    color: var(--text-secondary);
+    font-size: 0.75rem;
 }
 
 .llm-label {
@@ -159,6 +166,83 @@ body {
 .llm-select option {
     background: var(--bg-secondary);
     color: var(--text-primary);
+}
+
+.model-catalog-button,
+.model-catalog input {
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font: inherit;
+}
+
+.model-catalog-button {
+    cursor: pointer;
+    white-space: nowrap;
+    font-size: 0.8rem;
+}
+
+.model-catalog {
+    width: min(58rem, calc(100vw - 2rem));
+    max-height: 88vh;
+    padding: 1rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+}
+
+.model-catalog::backdrop {
+    background: rgb(0 0 0 / 55%);
+}
+
+.model-catalog header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.model-catalog p {
+    margin: 0.5rem 0;
+}
+
+.model-catalog a {
+    color: inherit;
+    text-decoration: underline;
+}
+
+.model-catalog input {
+    width: min(100%, 24rem);
+}
+
+.model-catalog-results {
+    max-height: 55vh;
+    overflow: auto;
+}
+
+.model-catalog table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+}
+
+.model-catalog th,
+.model-catalog td {
+    padding: 0.55rem;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--border-color);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.model-catalog th {
+    position: sticky;
+    top: 0;
+    background: var(--bg-tertiary);
 }
 
 /* Theme Toggle */

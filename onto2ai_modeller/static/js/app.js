@@ -5,6 +5,20 @@
 let currentClassName = null;
 let currentVizMode = 'graph';
 let sourceExtractionSeeds = [];
+let modelCatalogRequest;
+
+function loadModelCatalog() {
+    if (!modelCatalogRequest) {
+        modelCatalogRequest = fetch('/static/openai-model-catalog.json').then(response => {
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return response.json();
+        }).catch(error => {
+            modelCatalogRequest = undefined;
+            throw error;
+        });
+    }
+    return modelCatalogRequest;
+}
 
 document.addEventListener('DOMContentLoaded', () => {
     // Initialize
@@ -19,6 +33,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupSplitters();
     setupStagingSections();
     setupLLM();
+    setupModelCatalog();
     setupTheme();
     loadClasses();
     loadRelationships();
@@ -58,32 +73,56 @@ function setupTheme() {
 async function setupLLM() {
     const selector = document.getElementById('llm-selector');
     if (!selector) return;
+    const rate = document.getElementById('selected-model-rate');
 
-    // Fetch initial status
+    async function showModelRate() {
+        const selected = selector.value;
+        rate.title = '';
+        if (!selected) {
+            rate.textContent = '';
+            return;
+        }
+        rate.textContent = 'Loading pricing...';
+        try {
+            const catalog = await loadModelCatalog();
+            if (selector.value !== selected) return;
+            const model = catalog.models.find(entry => entry.id === selected);
+            rate.textContent = model?.rates[0] ?? 'Pricing unavailable in the OpenAI catalog';
+            if (model?.rates.length) {
+                rate.title = [`Standard USD rates as of ${catalog.as_of}`, ...model.rates].join('\n');
+            }
+        } catch {
+            if (selector.value === selected) rate.textContent = 'Could not load pricing';
+        }
+    }
+
+    let currentModel = selector.value;
     try {
         const response = await fetch('/api/llm');
         if (response.ok) {
             const data = await response.json();
 
-            // Populate selector
-            selector.innerHTML = data.available_llms.map(model => {
+            currentModel = data.current_llm;
+            selector.replaceChildren(...data.available_llms.map(model => {
                 // Prettify name if it's a common one, otherwise use as-is
                 let label = model;
                 if (model === 'gemini-2.0-flash-exp') label = 'Gemini 2.0 Flash';
                 if (model === 'gemini-3.5-flash') label = 'Gemini 3.5 Flash';
                 if (model === 'gpt-4o-2024-05-13') label = 'GPT-4o';
 
-                return `<option value="${model}" ${model === data.current_llm ? 'selected' : ''}>${label}</option>`;
-            }).join('');
+                return new Option(label, model, false, model === currentModel);
+            }));
         }
     } catch (e) {
         console.error('Error fetching LLM status:', e);
     }
+    showModelRate();
 
     // Handle change
     selector.addEventListener('change', async () => {
         const newLLM = selector.value;
-        const previousValue = selector.value; // In case of failure
+        selector.disabled = true;
+        showModelRate();
 
         try {
             const response = await fetch('/api/llm', {
@@ -94,15 +133,69 @@ async function setupLLM() {
 
             if (response.ok) {
                 const data = await response.json();
+                currentModel = data.current_llm;
+                if (selector.value !== currentModel) {
+                    selector.value = currentModel;
+                    showModelRate();
+                }
                 console.log(`LLM switched to ${data.current_llm}`);
                 addChatMessage(`🔄 Switched to **${newLLM}** model.`, 'system');
             } else {
-                selector.value = previousValue;
                 throw new Error('Failed to update LLM');
             }
         } catch (e) {
+            selector.value = currentModel;
+            showModelRate();
             console.error('Error updating LLM:', e);
             addChatMessage(`❌ Error switching LLM: ${e.message}`, 'system');
+        } finally {
+            selector.disabled = false;
+        }
+    });
+}
+
+function setupModelCatalog() {
+    const dialog = document.getElementById('model-catalog');
+    const search = document.getElementById('model-catalog-search');
+    const status = document.getElementById('model-catalog-status');
+    const rows = document.getElementById('model-catalog-rows');
+    let catalog;
+
+    function render() {
+        const query = search.value.trim().toLowerCase();
+        const matches = catalog.models.filter(model =>
+            [model.id, model.group, model.status].join(' ').toLowerCase().includes(query)
+        );
+        rows.replaceChildren(...matches.map(model => {
+            const row = document.createElement('tr');
+            const link = document.createElement('a');
+            link.href = 'https://developers.openai.com' + (model.path || `/api/docs/models/${encodeURIComponent(model.id)}`);
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = model.id;
+            row.insertCell().append(link);
+            row.insertCell().textContent = model.status ? `${model.group} / ${model.status}` : model.group;
+            row.insertCell().textContent = model.rates.join('\n') ||
+                (model.status === 'Shut down' || model.group === 'Open-weight models'
+                    ? 'Not applicable' : 'See model documentation');
+            return row;
+        }));
+        status.textContent = `${matches.length} of ${catalog.models.length} models`;
+    }
+
+    search.addEventListener('input', () => { if (catalog) render(); });
+    document.getElementById('open-model-catalog').addEventListener('click', async () => {
+        dialog.showModal();
+        if (catalog) return;
+        status.textContent = 'Loading model catalog...';
+        try {
+            catalog = await loadModelCatalog();
+            document.getElementById('model-catalog-date').textContent = `Pricing snapshot: ${catalog.as_of}`;
+            render();
+        } catch (error) {
+            catalog = undefined;
+            status.textContent = 'Could not load the model catalog. See OpenAI pricing above.';
+            console.error('Error loading OpenAI model catalog:', error);
         }
     });
 }
