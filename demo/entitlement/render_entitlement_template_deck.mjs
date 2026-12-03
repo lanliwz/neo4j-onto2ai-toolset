@@ -29,7 +29,7 @@ const EYEBROWS = [
   "The challenge",
   "Ontology mode",
   "Worked example",
-  "Modeller",
+  "Modeler",
   "Design review",
   "MCP generation",
   "Harness gates",

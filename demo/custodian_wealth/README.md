@@ -1,6 +1,6 @@
 # Custodian Wealth Management Demo
 
-This demo presents the Onto2AI Modeller workflow through a fictional global
+This demo presents the Onto2AI Modeler workflow through a fictional global
 custodian bank named Northstar Custody Bank. It does not represent or imply an
 affiliation with any real financial institution.
 
@@ -15,10 +15,10 @@ application schemas, validates the result, and prepares the fictional
 The executable Harbor Ridge Family Office case is under `case/`. It includes
 the exact source-selection decisions, the target-model acceptance criteria, a
 domain-instance dataset, and a smoke-test harness. Start with
-`case/README.md` when presenting the workflow in Modeller.
+`case/README.md` when presenting the workflow in Modeler.
 
-The review video is a Modeller UI walkthrough. Its durable UI captures are in
-`assets/modeller/` and show Source Ontology search and preview, extraction
+The review video is a Modeler UI walkthrough. Its durable UI captures are in
+`assets/modeler/` and show Source Ontology search and preview, extraction
 seeds, Target Ontology inspection, UML Diagram, Pydantic Models, Semantic
 Interaction, and Native Query validation.
 

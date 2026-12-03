@@ -1,6 +1,6 @@
 <svg width="1600" height="900" viewBox="0 0 1600 900" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-labelledby="title desc">
-  <title id="title">Onto2AI Modeller Frontpage</title>
-  <desc id="desc">A dark, graph-inspired landing illustration for Onto2AI Modeller showing source ontology, target ontology, semantic interaction, and native query workflow.</desc>
+  <title id="title">Onto2AI Modeler Frontpage</title>
+  <desc id="desc">A dark, graph-inspired landing illustration for Onto2AI Modeler showing source ontology, target ontology, semantic interaction, and native query workflow.</desc>
   <defs>
     <linearGradient id="bg" x1="140" y1="60" x2="1440" y2="840" gradientUnits="userSpaceOnUse">
       <stop stop-color="#0B1020"/>

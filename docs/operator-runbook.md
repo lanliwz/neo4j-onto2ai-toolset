@@ -6,8 +6,8 @@
 3. Start MCP server: `onto2ai-mcp`.
 4. Start client/UI as needed:
    - CLI: `onto2ai-client`
-   - UI: `onto2ai-modeller --port 8180`
-   - UI development with auto-reload: `uv run --with-requirements requirements.txt python -m onto2ai_modeller.main --reload --model gpt --port 8180`
+   - UI: `onto2ai-modeler --port 8180`
+   - UI development with auto-reload: `uv run --with-requirements requirements.txt python -m onto2ai_modeler.main --reload --model gpt --port 8180`
 
 ## Core Operating Flows
 
@@ -73,7 +73,7 @@ After ontology or schema changes:
 
 ### Finalization Workflow
 Use this gate before publishing a schema for downstream API/UI/data usage:
-1. Review model quality in Onto2AI Modeller (ontology, UML, and class-model views).
+1. Review model quality in Onto2AI Modeler (ontology, UML, and class-model views).
 2. Ensure artifacts are regenerated and in sync in the canonical package or release location.
 3. Run portable checks with `python scripts/harness_run.py verify`.
 4. Run the matching live release gate, for example `python scripts/harness_run.py release --domain parcel --package parcel`.

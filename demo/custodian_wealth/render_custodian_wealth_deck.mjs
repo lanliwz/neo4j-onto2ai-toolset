@@ -8,7 +8,7 @@ const REF_IMAGE = process.env.ONTO2AI_REFERENCE_IMAGE;
 const OUT_DECK = process.env.ONTO2AI_RENDERED_DECK;
 const FRAME_DIR = process.env.ONTO2AI_FRAME_DIR;
 const PREVIEW_DIR = process.env.ONTO2AI_PREVIEW_DIR || FRAME_DIR;
-const MODELLER_ASSET_DIR = path.join(ROOT, "demo", "custodian_wealth", "assets", "modeller");
+const MODELER_ASSET_DIR = path.join(ROOT, "demo", "custodian_wealth", "assets", "modeler");
 
 const W = 1280;
 const H = 720;
@@ -66,7 +66,7 @@ function chrome(slide, index, total, label) {
   slide.background.fill = C.night;
   rect(slide, { left: 0, top: 0, width: W, height: 10 }, C.cyan);
   rect(slide, { left: 0, top: H - 8, width: W, height: 8 }, C.orange);
-  text(slide, "Onto2AI Modeller", { left: 54, top: 666, width: 280, height: 26 }, {
+  text(slide, "Onto2AI Modeler", { left: 54, top: 666, width: 280, height: 26 }, {
     fontSize: 16, bold: true, color: C.cyan,
   });
   text(slide, label, { left: 430, top: 666, width: 420, height: 24 }, {
@@ -302,7 +302,7 @@ async function main() {
 
   const source = JSON.parse(await fs.readFile(MANIFEST, "utf8"));
   const imageBytes = await fs.readFile(REF_IMAGE);
-  const modellerScenes = new Map([
+  const modelerScenes = new Map([
     [2, "01-source-account-preview.png"],
     [3, "01-source-account-preview.png"],
     [4, "02-source-extraction-seeds.png"],
@@ -312,9 +312,9 @@ async function main() {
     [9, "07-semantic-interaction.png"],
     [10, "08-native-query-validation.png"],
   ]);
-  const modellerImages = new Map();
-  for (const [index, fileName] of modellerScenes) {
-    modellerImages.set(index, await fs.readFile(path.join(MODELLER_ASSET_DIR, fileName)));
+  const modelerImages = new Map();
+  for (const [index, fileName] of modelerScenes) {
+    modelerImages.set(index, await fs.readFile(path.join(MODELER_ASSET_DIR, fileName)));
   }
   const deck = Presentation.create({ slideSize: { width: W, height: H } });
   const total = source.slides.length;
@@ -331,7 +331,7 @@ async function main() {
       });
       rect(slide, { left: 0, top: 0, width: W, height: H }, index === 0 ? "#030816/64" : "#030816/74");
       rect(slide, { left: 0, top: 0, width: 720, height: H }, "#050A16/72");
-      text(slide, index === 0 ? "ONTO2AI MODELLER DEMO" : "PUBLICATION PATH", { left: 70, top: 72, width: 470, height: 28 }, { fontSize: 15, bold: true, color: C.cyan });
+      text(slide, index === 0 ? "ONTO2AI MODELER DEMO" : "PUBLICATION PATH", { left: 70, top: 72, width: 470, height: 28 }, { fontSize: 15, bold: true, color: C.cyan });
       text(slide, slideData.title, { left: 70, top: 126, width: 690, height: 150 }, { fontSize: index === 0 ? 50 : 44, bold: true });
       text(slide, slideData.subtitle || "", { left: 74, top: 304, width: 590, height: 62 }, { fontSize: 22, color: C.muted });
       rect(slide, { left: 72, top: 526, width: 520, height: 70 }, "#0B1B2F/90", C.cyan, 7);
@@ -339,12 +339,12 @@ async function main() {
       return;
     }
 
-    const modellerImage = modellerImages.get(index);
-    if (modellerImage) {
+    const modelerImage = modelerImages.get(index);
+    if (modelerImage) {
       slide.images.add({
-        blob: modellerImage,
+        blob: modelerImage,
         contentType: "image/png",
-        alt: `Onto2AI Modeller - ${slideData.title}`,
+        alt: `Onto2AI Modeler - ${slideData.title}`,
         fit: "cover",
         position: { left: 0, top: 0, width: W, height: H },
       });

@@ -1,4 +1,4 @@
-/* Onto2AI Modeller - Styles */
+/* Onto2AI Modeler - Styles */
 
 :root {
     /* Color Palette */
@@ -89,9 +89,11 @@ body {
 /* Header */
 .app-header {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    padding: var(--spacing-md) var(--spacing-lg);
+    gap: var(--spacing-sm) var(--spacing-lg);
+    padding: var(--spacing-sm) var(--spacing-lg);
     background: var(--bg-secondary);
     border-bottom: 1px solid var(--border-color);
     backdrop-filter: blur(10px);
@@ -100,16 +102,41 @@ body {
 .header-left {
     display: flex;
     align-items: center;
-    gap: var(--spacing-md);
+    flex: 1 1 240px;
+    min-width: 0;
 }
 
 .brand-logo {
     display: block;
-    width: 260px;
-    max-width: 38vw;
-    height: 48px;
-    object-fit: contain;
-    object-position: left center;
+    width: clamp(220px, 30vw, 360px);
+    max-width: 100%;
+    height: auto;
+    padding: 4px 8px;
+    background: transparent;
+}
+
+:root:not(.light-mode) .brand-logo {
+    filter: brightness(0.7) invert(0.95) hue-rotate(180deg);
+}
+
+.header-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--spacing-sm);
+    min-width: 0;
+    max-width: 100%;
+}
+
+@media (max-width: 620px) {
+    .app-header {
+        padding-inline: var(--spacing-sm);
+    }
+
+    .header-right {
+        justify-content: flex-start;
+    }
 }
 
 .sr-only {

@@ -20,7 +20,7 @@ from neo4j_onto2ai_toolset.onto2ai_core.schema_types import (
 
 
 class MaterializedSchemaQueryTests(unittest.TestCase):
-    def test_materialized_schema_query_includes_modeller_incoming_branch(self):
+    def test_materialized_schema_query_includes_modeler_incoming_branch(self):
         self.assertIn(
             "Incoming relationships from other classes to the requested class",
             MATERIALIZED_SCHEMA_QUERY,

@@ -29,7 +29,7 @@ mcp = FastMCP("Onto2AI")
 
 # --- UTILITIES ---
 def _open_staging_reader(database: Optional[str] = None):
-    """Open the database used by Modeller-style browse tools."""
+    """Open the database used by Modeler-style browse tools."""
     return get_staging_db(database or NEO4J_STAGING_DB_NAME)
 
 
@@ -753,7 +753,7 @@ MATERIALIZED_SCHEMA_INCOMING_UNION = """
     UNION
 
     // Path 3: Incoming relationships from other classes to the requested class.
-    // This keeps MCP get_materialized_schema aligned with Modeller /api/class/{class_name}.
+    // This keeps MCP get_materialized_schema aligned with Modeler /api/class/{class_name}.
     MATCH (c:owl__Class)
     WHERE c.rdfs__label IN $labels OR c.uri IN $labels
 
@@ -795,7 +795,7 @@ MATERIALIZED_SCHEMA_QUERY = MATERIALIZED_SCHEMA_OUTGOING_QUERY.replace(
 @mcp.tool()
 async def list_model_classes(database: Optional[str] = None) -> List[Dict[str, Any]]:
     """
-    List owl:Class nodes from the Modeller staging database.
+    List owl:Class nodes from the Modeler staging database.
 
     Args:
         database: Optional staging database name. Defaults to NEO4J_STAGING_DB_NAME.
@@ -827,7 +827,7 @@ async def list_model_classes(database: Optional[str] = None) -> List[Dict[str, A
 @mcp.tool()
 async def list_model_relationships(database: Optional[str] = None) -> List[Dict[str, Any]]:
     """
-    List distinct non-inheritance relationships from the Modeller staging database.
+    List distinct non-inheritance relationships from the Modeler staging database.
 
     Args:
         database: Optional staging database name. Defaults to NEO4J_STAGING_DB_NAME.
@@ -899,7 +899,7 @@ async def list_model_individuals(database: Optional[str] = None) -> List[Dict[st
 @mcp.tool()
 async def list_model_datatypes(database: Optional[str] = None) -> List[Dict[str, Any]]:
     """
-    List rdfs:Datatype nodes from the Modeller staging database.
+    List rdfs:Datatype nodes from the Modeler staging database.
 
     Args:
         database: Optional staging database name. Defaults to NEO4J_STAGING_DB_NAME.
@@ -925,7 +925,7 @@ async def list_model_datatypes(database: Optional[str] = None) -> List[Dict[str,
 @mcp.tool()
 async def list_model_class_hierarchy(database: Optional[str] = None) -> Dict[str, Any]:
     """
-    Return the rdfs:subClassOf hierarchy as a tree, aligned with the Modeller API.
+    Return the rdfs:subClassOf hierarchy as a tree, aligned with the Modeler API.
 
     Args:
         database: Optional staging database name. Defaults to NEO4J_STAGING_DB_NAME.
@@ -998,7 +998,7 @@ async def get_model_focus_graph(
     database: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Get a Modeller-style focused graph for one class and its direct in/out relationships.
+    Get a Modeler-style focused graph for one class and its direct in/out relationships.
 
     Args:
         node_label: Class label or URI to focus.
@@ -1389,7 +1389,7 @@ async def extract_domain_subset(
     flatten_inheritance: bool = True,
 ) -> Dict[str, Any]:
     """
-    Extract a source ontology subset into the Modeller staging workspace.
+    Extract a source ontology subset into the Modeler staging workspace.
 
     Args:
         class_names: One or more source ontology class labels or URIs.

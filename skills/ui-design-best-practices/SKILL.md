@@ -1,13 +1,13 @@
 ---
 name: ui-design-best-practices
-description: Design and verify modern, accessible Onto2AI Modeller interfaces. Use for workbench layout, themes, GoJS diagrams, zoom stability, source/target tab behavior, URI display, model configuration, and LLM errors.
+description: Design and verify modern, accessible Onto2AI Modeler interfaces. Use for workbench layout, themes, GoJS diagrams, zoom stability, source/target tab behavior, URI display, model configuration, and LLM errors.
 ---
 # UI Design Best Practices
 
-Use these instructions when designing or modifying the Modeller UI, especially when implementing themes, complex visualizations, or interactive components.
+Use these instructions when designing or modifying the Modeler UI, especially when implementing themes, complex visualizations, or interactive components.
 
 ## Product Surface
-Onto2AI Modeller is a workbench for adapting source ontologies into target ontologies and application code models. The UI should prioritize inspection, selection, refinement, and validation over dashboard-style summaries.
+Onto2AI Modeler is a workbench for adapting source ontologies into target ontologies and application code models. The UI should prioritize inspection, selection, refinement, and validation over dashboard-style summaries.
 
 Use the current visible names consistently:
 - `Source Ontology`
@@ -56,12 +56,12 @@ Ensure all text and diagram elements provide sufficient contrast in both themes.
 - **Animations**: Use micro-animations for hover states and transitions between views, but avoid motion that makes diagrams jump.
 - **Responsive Panels**: Extend the existing CSS layout and full-screen design-window controls. Add a splitter dependency only when resizable dragging is explicitly required and the dependency is intentionally wired into `index.html` and `app.js`.
 - **URI Display**: Treat URIs as unique identifiers. Display them as selectable text, not links, unless a surface is explicitly intended for web navigation.
-- **Configuration**: LLM model lists and defaults should be populated from `onto2ai_modeller/config.yaml`, not hard-coded in frontend code.
+- **Configuration**: LLM model lists and defaults should be populated from `onto2ai_modeler/config.yaml`, not hard-coded in frontend code.
 - **LLM Errors**: When chat fails, show provider, model, status/category, and a practical next action. Quota and missing-key failures should not look like generic chat failures.
 
 ## Implementation Workflow
 1.  Define/Update CSS variables in `styles.css`.
 2.  Implement theme toggle logic in `app.js`.
 3.  Update GoJS templates in `graph.js` with theme bindings.
-4.  Keep API response handling in sync with `onto2ai_modeller/api/schemas.py`.
+4.  Keep API response handling in sync with `onto2ai_modeler/api/schemas.py`.
 5.  Verify contrast, tab state, zoom stability, and text overlap in both modes using a browser check when UI behavior changes.

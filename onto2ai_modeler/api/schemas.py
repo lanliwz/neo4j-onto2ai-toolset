@@ -1,5 +1,5 @@
 """
-Schema API endpoints for the Onto2AI Modeller.
+Schema API endpoints for the Onto2AI Modeler.
 """
 import os
 import logging
@@ -23,8 +23,8 @@ from .models import (
 router = APIRouter(tags=["schemas"])
 logger = logging.getLogger("onto2ai-engineer")
 
-DEFAULT_MODELLER_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.yaml"
-MODELLER_CONFIG_PATH_ENV = "ONTO2AI_MODELLER_CONFIG"
+DEFAULT_MODELER_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.yaml"
+MODELER_CONFIG_PATH_ENV = "ONTO2AI_MODELER_CONFIG"
 DEFAULT_LLM = "gpt-5.4-mini"
 DEFAULT_ONTO2AI_MCP_URL = "http://127.0.0.1:8082/sse"
 
@@ -67,7 +67,7 @@ def _decode_mcp_content_items(content_items: list[Any]) -> Any:
 
 
 async def call_onto2ai_mcp_tool(tool_name: str, arguments: Dict[str, Any]) -> Any:
-    """Call the shared Onto2AI MCP server used by agents, CLI, and Modeller."""
+    """Call the shared Onto2AI MCP server used by agents, CLI, and Modeler."""
     from mcp import ClientSession
     from mcp.client.sse import sse_client
 
@@ -95,24 +95,28 @@ _db_connection = None
 _current_llm = None  # Lazy init in get_llm_status/get_onto2ai_client
 
 
-def _load_modeller_config() -> dict[str, Any]:
-    config_path = Path(os.getenv(MODELLER_CONFIG_PATH_ENV, DEFAULT_MODELLER_CONFIG_PATH))
+def _load_modeler_config() -> dict[str, Any]:
+    config_path = Path(
+        os.getenv(MODELER_CONFIG_PATH_ENV)
+        or os.getenv("ONTO2AI_MODELLER_CONFIG")
+        or DEFAULT_MODELER_CONFIG_PATH
+    )
     if not config_path.exists():
-        logger.warning("Modeller config file not found: %s", config_path)
+        logger.warning("Modeler config file not found: %s", config_path)
         return {}
 
     with config_path.open("r", encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
     if not isinstance(data, dict):
-        logger.warning("Modeller config file must contain a mapping: %s", config_path)
+        logger.warning("Modeler config file must contain a mapping: %s", config_path)
         return {}
     return data
 
 
 def _get_llm_config() -> dict[str, Any]:
-    llm_config = _load_modeller_config().get("llm", {})
+    llm_config = _load_modeler_config().get("llm", {})
     if not isinstance(llm_config, dict):
-        logger.warning("Modeller config 'llm' section must contain a mapping")
+        logger.warning("Modeler config 'llm' section must contain a mapping")
         return {}
     return llm_config
 
@@ -122,7 +126,7 @@ def _configured_available_llms() -> list[str]:
     if isinstance(available, str):
         available = [available]
     if not isinstance(available, list):
-        logger.warning("Modeller config 'llm.available' must be a list")
+        logger.warning("Modeler config 'llm.available' must be a list")
         available = []
 
     seen = set()
@@ -177,7 +181,7 @@ def _format_llm_error_message(exc: Exception, model_name: str) -> str:
     if any(token in normalized for token in ("model_not_found", "does not exist", "not found", "unsupported model", "unknown model")):
         return (
             f"The selected model `{model_name}` is not available to this deployment. "
-            "Pick another model from the selector or update `ONTO2AI_MODELLER_CONFIG` so the list only contains models enabled for your account."
+            "Pick another model from the selector or update `ONTO2AI_MODELER_CONFIG` so the list only contains models enabled for your account."
         )
 
     if any(token in normalized for token in ("quota", "insufficient_quota", "billing", "payment")):
@@ -840,7 +844,7 @@ async def preview_source_concept(
 @router.post("/source/extract")
 async def extract_source_subset(request: SourceExtractRequest):
     """
-    Extract source ontology concepts into the Modeller staging workspace via MCP.
+    Extract source ontology concepts into the Modeler staging workspace via MCP.
     """
     class_names = [name.strip() for name in request.class_names if name.strip()]
     if not class_names:

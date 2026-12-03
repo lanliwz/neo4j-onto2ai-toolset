@@ -77,7 +77,7 @@ Use **Expand Design Window** when the graph needs more room. An awkward UML
 association or generated field is treated as a modelling issue and corrected
 in Target Ontology before regeneration.
 
-### 5. Discuss and Validate in Modeller
+### 5. Discuss and Validate in Modeler
 
 Open **Semantic Interaction** and enter:
 

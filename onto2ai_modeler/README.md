@@ -1,4 +1,4 @@
-# Onto2AI Modeller
+# Onto2AI Modeler
 
 [![FastAPI](https://img.shields.io/badge/FastAPI-005571?style=for-the-badge&logo=fastapi)](https://fastapi.tiangolo.com/)
 [![Neo4j](https://img.shields.io/badge/Neo4j-008CC1?style=for-the-badge&logo=neo4j&logoColor=white)](https://neo4j.com/)
@@ -30,7 +30,7 @@ A premium, interactive web application designed to review, visualize, and enhanc
 cd onto2ai-engineer
 
 # Install dependencies or let uv resolve them from the repository requirements
-uv run --with-requirements requirements.txt python -m onto2ai_modeller.main --help
+uv run --with-requirements requirements.txt python -m onto2ai_modeler.main --help
 ```
 
 ### Environment Configuration
@@ -56,13 +56,13 @@ Launch the backend server:
 ```bash
 # Development mode with auto-reload for Python and UI asset changes
 uv run --with-requirements requirements.txt \
-  python -m onto2ai_modeller.main --reload --model gpt --host localhost --port 8180
+  python -m onto2ai_modeler.main --reload --model gpt --host localhost --port 8180
 
 # Installed console script
-onto2ai-modeller --model gpt --port 8081
+onto2ai-modeler --model gpt --port 8081
 
 # Module form without reload
-python -m onto2ai_modeller.main --model gpt --port 8180
+python -m onto2ai_modeler.main --model gpt --port 8180
 ```
 
 Access the application at: **[http://localhost:8180](http://localhost:8180)**
@@ -86,7 +86,7 @@ Access the application at: **[http://localhost:8180](http://localhost:8180)**
 ## 📂 Structure
 
 ```text
-onto2ai_modeller/
+onto2ai_modeler/
 ├── main.py              # FastAPI Application Entry
 ├── api/
 │   ├── models.py        # Pydantic Response/Request Models

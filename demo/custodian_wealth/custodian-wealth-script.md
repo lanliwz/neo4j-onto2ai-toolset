@@ -1,9 +1,9 @@
-# Onto2AI Modeller: Custodian Wealth Management
+# Onto2AI Modeler: Custodian Wealth Management
 
 ## Editorial Script
 
 This demonstration uses a fictional institution, Northstar Custody Bank, to
-show how Onto2AI Modeller helps a financial institution create an application
+show how Onto2AI Modeler helps a financial institution create an application
 domain ontology without starting from a blank page.
 
 Northstar is onboarding Harbor Ridge Family Office, another fictional entity,
@@ -13,7 +13,7 @@ a holding, settlement instruction, and completed cash movement. Teams use
 different meanings for those concepts, so starting directly with application
 classes would encode disagreement before the organization resolves it.
 
-The modeller starts in Source Ontology. We search FIBO for account, payment,
+The modeler starts in Source Ontology. We search FIBO for account, payment,
 party, financial instrument, and currency concepts. Search results are not
 accepted merely because their labels look familiar. We inspect definitions,
 stable URIs, properties, inheritance, and incoming and outgoing relationships.

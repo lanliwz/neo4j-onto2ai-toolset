@@ -1,7 +1,7 @@
 import unittest
 
-from onto2ai_modeller.api.models import GraphData
-from onto2ai_modeller.api.schemas import (
+from onto2ai_modeler.api.models import GraphData
+from onto2ai_modeler.api.schemas import (
     data_model_to_graph_data,
     _map_pydantic_attr_type,
     _normalize_source_search_results,

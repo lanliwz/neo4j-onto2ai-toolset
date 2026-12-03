@@ -114,7 +114,7 @@ DEFAULT_SLIDES = [
             "Collect extraction seeds for the focused business slice.",
         ],
         "narration": (
-            "Onto2AI Modeller and the shared MCP tools help users search, preview, "
+            "Onto2AI Modeler and the shared MCP tools help users search, preview, "
             "and select the focused subset needed for a business problem."
         ),
     },
@@ -155,14 +155,14 @@ DEFAULT_SLIDES = [
         ),
     },
     {
-        "title": "Where Modeller Fits",
+        "title": "Where Modeler Fits",
         "bullets": [
             "Source Ontology: inspect standards and enterprise source models.",
             "Target Ontology: review and tune the working domain model.",
             "Semantic Interaction and Native Query: ask, inspect, and troubleshoot.",
         ],
         "narration": (
-            "Onto2AI Modeller makes the workflow visible through Source Ontology, "
+            "Onto2AI Modeler makes the workflow visible through Source Ontology, "
             "Target Ontology, Semantic Interaction, and Native Query."
         ),
     },

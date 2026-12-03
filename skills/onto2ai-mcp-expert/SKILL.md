@@ -1,6 +1,6 @@
 ---
 name: onto2ai-mcp-expert
-description: Maintain, run, troubleshoot, and extend the Onto2AI MCP server. Use for tool registration, transports, Modeller API parity, schema extraction, generation, configuration, and server restarts.
+description: Maintain, run, troubleshoot, and extend the Onto2AI MCP server. Use for tool registration, transports, Modeler API parity, schema extraction, generation, configuration, and server restarts.
 ---
 # MCP Server Expert (onto2ai_mcp)
 
@@ -25,7 +25,7 @@ The server supports two primary transports:
 - **Stdio (Default)**: Best for direct integration with local agents. Run with `onto2ai-mcp` or `python -m neo4j_onto2ai_toolset.onto2ai_mcp`.
 - **HTTP (SSE)**: Best for remote or shared access. Run with `onto2ai-mcp http [port]` or `python -m neo4j_onto2ai_toolset.onto2ai_mcp http [port]`.
 
-For Onto2AI Modeller Source Ontology, start HTTP mode on the configured URL, normally:
+For Onto2AI Modeler Source Ontology, start HTTP mode on the configured URL, normally:
 
 ```bash
 python -m neo4j_onto2ai_toolset.onto2ai_mcp http 8082
@@ -42,10 +42,10 @@ The UI defaults to `http://127.0.0.1:8082/sse`; set `ONTO2AI_MCP_URL` when the s
 
 #### Source Ontology workflow
 - `search_ontology_concepts`: search standards/source ontology concepts by label, URI, and definition.
-- `preview_concept_neighborhood`: preview a concept neighborhood; `include_incoming=True` aligns the relationship shape with Modeller class detail.
+- `preview_concept_neighborhood`: preview a concept neighborhood; `include_incoming=True` aligns the relationship shape with Modeler class detail.
 - `extract_domain_subset`: extract selected source concepts into the target/staging workspace.
 
-Keep these tools aligned with Modeller Source Ontology APIs in `onto2ai_modeller/api/schemas.py`.
+Keep these tools aligned with Modeler Source Ontology APIs in `onto2ai_modeler/api/schemas.py`.
 
 #### Catalog tools
 - `list_model_classes`, `list_model_relationships`, `list_model_individuals`, `list_model_datatypes`, and `list_model_class_hierarchy` back navigator-style model browsing.
@@ -53,7 +53,7 @@ Keep these tools aligned with Modeller Source Ontology APIs in `onto2ai_modeller
 
 #### `get_materialized_schema`
 - This is the production-ready schema view for source/master ontology classes.
-- It must include outgoing inherited relationships and incoming relationships so chat, MCP clients, and Modeller detail panels show the same relationship set.
+- It must include outgoing inherited relationships and incoming relationships so chat, MCP clients, and Modeler detail panels show the same relationship set.
 - It rejects staging databases; use `extract_data_model` or list tools for `stagingdb`.
 
 #### `generate_schema_code` (target_type='pydantic')

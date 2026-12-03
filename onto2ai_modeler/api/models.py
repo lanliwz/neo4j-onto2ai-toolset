@@ -96,7 +96,7 @@ class LLMUpdateRequest(BaseModel):
 
 
 class SourceExtractRequest(BaseModel):
-    """Request to extract source ontology concepts into the Modeller workspace."""
+    """Request to extract source ontology concepts into the Modeler workspace."""
     class_names: List[str]
     staging_db_name: Optional[str] = None
     flatten_inheritance: bool = True

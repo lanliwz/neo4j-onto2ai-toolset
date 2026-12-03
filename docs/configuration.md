@@ -26,10 +26,10 @@ This is the canonical environment-variable contract for Onto2AI Engineer runtime
   - `gpt-5.4-mini`
   - `gpt-5.5`
   - `gemini-3.5-flash`
-- `ONTO2AI_MODELLER_CONFIG` (optional)
-  - Path to a deployment-specific Modeller YAML config file.
-  - Defaults to the packaged `onto2ai_modeller/config.yaml`.
-  - The Modeller UI model dropdown is populated from `llm.available` in this file.
+- `ONTO2AI_MODELER_CONFIG` (optional)
+  - Path to a deployment-specific Modeler YAML config file.
+  - Defaults to the packaged `onto2ai_modeler/config.yaml`.
+  - The Modeler UI model dropdown is populated from `llm.available` in this file.
 
 ### API Keys
 - `OPENAI_API_KEY` (required when using OpenAI models)
@@ -53,14 +53,15 @@ This is the canonical environment-variable contract for Onto2AI Engineer runtime
 - Uses `LLM_MODEL_NAME` for model selection.
 - Handles provider-specific fallback based on available keys.
 
-### Modeller
+### Modeler
 - Uses the same `LLM_MODEL_NAME` contract and Neo4j variables.
 - CLI shorthand `--model gpt` maps to `gpt-5.4-mini`.
 - CLI shorthand `--model gemini` maps to `gemini-3.5-flash`.
-- Populates the UI model list from `llm.available` in `ONTO2AI_MODELLER_CONFIG`.
-- **OpenAI rates** opens a searchable snapshot of OpenAI's public catalog and standard USD rates. Refresh `onto2ai_modeller/static/openai-model-catalog.json` against the [model catalog](https://developers.openai.com/api/docs/models/all) and [pricing reference](https://developers.openai.com/api/docs/pricing) when models or rates change.
+- Populates the UI model list from `llm.available` in `ONTO2AI_MODELER_CONFIG`.
+- Existing deployments can still use `ONTO2AI_MODELLER_CONFIG` as a fallback.
+- **OpenAI rates** opens a searchable snapshot of OpenAI's public catalog and standard USD rates. Refresh `onto2ai_modeler/static/openai-model-catalog.json` against the [model catalog](https://developers.openai.com/api/docs/models/all) and [pricing reference](https://developers.openai.com/api/docs/pricing) when models or rates change.
 
-Example Modeller config:
+Example Modeler config:
 
 ```yaml
 llm:

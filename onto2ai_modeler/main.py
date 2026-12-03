@@ -1,5 +1,5 @@
 """
-Onto2AI Modeller - FastAPI Backend
+Onto2AI Modeler - FastAPI Backend
 
 A web application for reviewing and enhancing ontology schemas in stagingdb.
 """
@@ -12,10 +12,10 @@ from fastapi.templating import Jinja2Templates
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 
-from onto2ai_modeller.api.schemas import router as schemas_router
+from onto2ai_modeler.api.schemas import router as schemas_router
 
 app = FastAPI(
-    title="Onto2AI Modeller",
+    title="Onto2AI Modeler",
     description="Web application to review and enhance ontology schemas",
     version="1.1.0"
 )
@@ -53,12 +53,12 @@ async def root(request: Request):
 @app.get("/health")
 async def health():
     """Health check endpoint."""
-    return {"status": "healthy", "app": "Onto2AI Modeller"}
+    return {"status": "healthy", "app": "Onto2AI Modeler"}
 
 
 def cli_main():
-    """CLI entrypoint for running the Onto2AI Modeller server."""
-    parser = argparse.ArgumentParser(description="Start the Onto2AI Modeller")
+    """CLI entrypoint for running the Onto2AI Modeler server."""
+    parser = argparse.ArgumentParser(description="Start the Onto2AI Modeler")
     parser.add_argument(
         "--model", "-m",
         type=str,
@@ -86,7 +86,7 @@ def cli_main():
     parser.add_argument(
         "--reload",
         action="store_true",
-        help="Auto-reload the Modeller server when Python or static UI files change"
+        help="Auto-reload the Modeler server when Python or static UI files change"
     )
     
     args = parser.parse_args()
@@ -102,12 +102,12 @@ def cli_main():
         elif model_name.lower() == "gpt":
             model_name = "gpt-5.4-mini"
 
-        print(f"🚀 Starting Modeller with model: {model_name}")
+        print(f"🚀 Starting Modeler with model: {model_name}")
         os.environ["LLM_MODEL_NAME"] = model_name
     else:
-        print(f"🚀 Starting Modeller with default model")
+        print(f"🚀 Starting Modeler with default model")
 
-    target = "onto2ai_modeller.main:app" if args.reload else app
+    target = "onto2ai_modeler.main:app" if args.reload else app
     uvicorn.run(target, host=args.host, port=args.port, reload=args.reload)
 
 

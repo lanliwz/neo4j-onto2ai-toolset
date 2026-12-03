@@ -1,5 +1,5 @@
 /**
- * Onto2AI Modeller - Main Application Logic
+ * Onto2AI Modeler - Main Application Logic
  */
 
 let currentClassName = null;

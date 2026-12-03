@@ -21,10 +21,10 @@ The main users are:
 Users can work with Onto2AI Toolset in three complementary ways:
 
 - **Workbench for ontology exploration**: load ontology files or known ontology presets into a graph-backed workbench, inspect classes and relationships, and use MCP tools or the client CLI to ask schema-oriented questions.
-- **Modeller UI for review and refinement**: open the web UI to browse staged models, inspect schema graphs, run Cypher, and use the configured LLM provider to help refine model structure.
+- **Modeler UI for review and refinement**: open the web UI to browse staged models, inspect schema graphs, run Cypher, and use the configured LLM provider to help refine model structure.
 - **Packaging pipeline for application code models**: generate and validate RDF, Cypher constraints, query context, code-model artifacts, and smoke tests, then publish the resulting domain package independently from the core toolset.
 
-A typical path is: install the toolset, configure the graph store and LLM credentials, load or stage an ontology, review it in the CLI/MCP server or Modeller UI, validate the generated artifacts, and package the finalized application code model for downstream use.
+A typical path is: install the toolset, configure the graph store and LLM credentials, load or stage an ontology, review it in the CLI/MCP server or Modeler UI, validate the generated artifacts, and package the finalized application code model for downstream use.
 
 ## Value Proposition
 Onto2AI Toolset helps ontology engineers, data modelers, and AI engineers:
@@ -107,7 +107,7 @@ This repository is scoped to ontology-centric workflows:
 - MCP schema tooling and AI-assisted enhancement
 - staging database enrichment and consolidation
 - packaging finalized ontology deliverables
-- Onto2AI Modeller web UI for review and operations
+- Onto2AI Modeler web UI for review and operations
 
 ## Harness Modes
 The toolset now starts from an explicit harness boundary so agentic work stays reliable instead of relying on prompts alone.
@@ -132,10 +132,10 @@ This toolset is especially useful when you want to:
 - generate implementation-ready schema artifacts from ontology-driven design
 - let an AI engineer use MCP tools and graph-backed storage as an ontology workbench rather than treating an ontology as static RDF files
 
-## Onto2AI Modeller
-Onto2AI Modeller is the branded web studio for adapting industry ontologies into enterprise-ready target ontologies and application code models. It is a core part of Onto2AI Toolset and is designed for the workflow where a data or AI engineer starts from a trusted source ontology such as FIBO, extracts a focused subset, tunes it for an enterprise domain, validates it, prototypes generated artifacts, and prepares it for publication.
+## Onto2AI Modeler
+Onto2AI Modeler is the branded web studio for adapting industry ontologies into enterprise-ready target ontologies and application code models. It is a core part of Onto2AI Toolset and is designed for the workflow where a data or AI engineer starts from a trusted source ontology such as FIBO, extracts a focused subset, tunes it for an enterprise domain, validates it, prototypes generated artifacts, and prepares it for publication.
 
-The Modeller UI is organized around four working surfaces:
+The Modeler UI is organized around four working surfaces:
 - **Source Ontology**: search source ontologies such as FIBO, preview concept neighborhoods, collect extraction seeds, and stage selected domain subsets into the workspace. This surface is backed by the shared Onto2AI MCP server.
 - **Target Ontology**: review the staged working copy as the ontology you are adapting and governing for your use case.
 - **Semantic Interaction**: use the configured LLM provider to ask modelling questions, inspect schema decisions, and refine ontology structure with semantic context.
@@ -154,8 +154,8 @@ Before publishing, users can generate sample data, run end-to-end application da
 ## Primary Workflow
 1. Configure environment variables for the graph store, staging database, and model/API keys.
 2. Load a well-known ontology or your own ontology data into the ontology workbench.
-3. Start Onto2AI MCP in HTTP mode so Modeller can reuse the same ontology tools as agents and CLI workflows.
-4. Use Modeller Source Ontology to search source concepts, preview neighborhoods, and collect extraction seeds.
+3. Start Onto2AI MCP in HTTP mode so Modeler can reuse the same ontology tools as agents and CLI workflows.
+4. Use Modeler Source Ontology to search source concepts, preview neighborhoods, and collect extraction seeds.
 5. Extract a source subset into the Target Ontology workspace.
 6. Review, rename, simplify, and extend the target ontology for your enterprise or application domain.
 7. Prototype implementation artifacts such as graph schema, Pydantic models, SHACL, and Cypher constraints.
@@ -252,7 +252,7 @@ The loader also keeps hybrid source provenance in the model graph. Each RDF
 source is registered as an `OntologySourceDocument` with its local path, hash,
 size, and ontology IRI. Resources expose `definedIn`, `extendedBy`, and
 `sourceDocuments`; materialized schema relationships expose the same fields.
-This supports source tracing in Modeller and MCP without creating an assertion
+This supports source tracing in Modeler and MCP without creating an assertion
 node for every RDF triple.
 
 Display the version currently loaded in Neo4j:
@@ -323,17 +323,17 @@ python scripts/harness_verify_mode_boundaries.py
 python scripts/harness_verify_release.py --package all --build
 ```
 
-### Modeller
+### Modeler
 ```bash
 # Start the shared MCP server used by Source Ontology search and extraction
 python -m neo4j_onto2ai_toolset.onto2ai_mcp http 8082
 
 # Development mode with auto-reload for Python and UI asset changes
 uv run --with-requirements requirements.txt \
-  python -m onto2ai_modeller.main --reload --model gpt --host localhost --port 8180
+  python -m onto2ai_modeler.main --reload --model gpt --host localhost --port 8180
 
 # Installed console script
-onto2ai-modeller --model gpt --host localhost --port 8180
+onto2ai-modeler --model gpt --host localhost --port 8180
 ```
 Open: `http://localhost:8180`
 

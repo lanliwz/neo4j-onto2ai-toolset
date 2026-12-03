@@ -33,7 +33,7 @@ const EYEBROWS = [
   "Target ontology",
   "Implementation",
   "Distribution",
-  "Modeller",
+  "Modeler",
   "AI context",
   "Takeaway",
 ];
@@ -82,7 +82,7 @@ function addChrome(slide, section, slideNo, total) {
   addRect(slide, { left: 0, top: 0, width: W, height: 12 }, COLORS.cyan);
   addRect(slide, { left: 0, top: H - 10, width: W, height: 10 }, COLORS.orange);
   addRect(slide, { left: 72, top: 646, width: 1136, height: 1 }, "#334963");
-  addText(slide, "Onto2AI Modeller", { left: 72, top: 664, width: 300, height: 28 }, {
+  addText(slide, "Onto2AI Modeler", { left: 72, top: 664, width: 300, height: 28 }, {
     fontSize: 18,
     bold: true,
     color: COLORS.cyan,

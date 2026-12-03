@@ -4,9 +4,9 @@ from setuptools import find_packages, setup
 
 
 PACKAGES = find_packages(exclude=["onto2ai_entitlement*", "onto2ai_parcel*"]) + [
-    "onto2ai_modeller.static",
-    "onto2ai_modeller.static.css",
-    "onto2ai_modeller.static.js",
+    "onto2ai_modeler.static",
+    "onto2ai_modeler.static.css",
+    "onto2ai_modeler.static.js",
 ]
 
 setup(
@@ -37,14 +37,14 @@ setup(
     ],
     include_package_data=True,
     package_data={
-        "onto2ai_modeller": ["config.yaml", "static/*", "static/**/*"],
+        "onto2ai_modeler": ["config.yaml", "static/*", "static/**/*"],
         "neo4j_onto2ai_toolset": ["application_materialization.yaml"],
     },
     entry_points={
         "console_scripts": [
             "onto2ai-client=neo4j_onto2ai_toolset.onto2ai_client:cli_main",
             "onto2ai-mcp=neo4j_onto2ai_toolset.onto2ai_mcp:cli_main",
-            "onto2ai-modeller=onto2ai_modeller.main:cli_main",
+            "onto2ai-modeler=onto2ai_modeler.main:cli_main",
         ],
     },
     author="Wei Zhang",

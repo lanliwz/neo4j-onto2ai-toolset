@@ -20,7 +20,7 @@ from harness_log import append_harness_log
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 README_MD = REPO_ROOT / "README.md"
-MODELLER_MAIN = REPO_ROOT / "onto2ai_modeller" / "main.py"
+MODELER_MAIN = REPO_ROOT / "onto2ai_modeler" / "main.py"
 GENERIC_DOCS = [
     README_MD,
     REPO_ROOT / "docs" / "quickstart.md",
@@ -57,9 +57,9 @@ def extract(text: str, pattern: str, label: str) -> str:
 def core_version() -> str:
     setup_text = (REPO_ROOT / "setup.py").read_text(encoding="utf-8")
     version = extract(setup_text, r'version="([^"]+)"', "setup.py version")
-    modeller = extract(MODELLER_MAIN.read_text(encoding="utf-8"), r'version="([^"]+)"', "Modeller version")
+    modeler = extract(MODELER_MAIN.read_text(encoding="utf-8"), r'version="([^"]+)"', "Modeler version")
     readme = extract(README_MD.read_text(encoding="utf-8"), r"onto2ai_engineer-([0-9.]+)-py3", "README wheel version")
-    require(len({version, modeller, readme}) == 1, f"Core version mismatch: setup={version}, modeller={modeller}, README={readme}")
+    require(len({version, modeler, readme}) == 1, f"Core version mismatch: setup={version}, modeler={modeler}, README={readme}")
     return version
 
 

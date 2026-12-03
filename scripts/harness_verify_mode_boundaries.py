@@ -21,7 +21,7 @@ REQUIRED_DOC_TOKENS = {
 
 CODE_ROOTS = [
     REPO_ROOT / "neo4j_onto2ai_toolset",
-    REPO_ROOT / "onto2ai_modeller",
+    REPO_ROOT / "onto2ai_modeler",
     *(spec.package_dir for spec in DOMAINS.values()),
 ]
 

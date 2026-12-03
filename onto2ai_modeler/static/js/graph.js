@@ -1,5 +1,5 @@
 /**
- * GoJS Graph Visualization for Onto2AI Modeller
+ * GoJS Graph Visualization for Onto2AI Modeler
  */
 
 let myDiagram = null;

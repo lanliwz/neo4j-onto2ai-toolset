@@ -55,5 +55,5 @@ After loading, the script automatically:
 ## Troubleshooting
 - **ShortenStrictException**: If this occurs, a new namespace was found. Add it to `neo4j_onto2ai_toolset/onto2ai_core/prefixes.py`.
 - **Database Reset**: The `load` command resets by default. Confirm the configured target database before omitting `--no-reset` or passing `--reset`; a reset deletes the existing graph before loading.
-- **Source vs Target**: FIBO is a source ontology. Use MCP/Modeller Source Ontology to search and extract a focused subset, then stage and curate the target ontology separately.
+- **Source vs Target**: FIBO is a source ontology. Use MCP/Modeler Source Ontology to search and extract a focused subset, then stage and curate the target ontology separately.
 - **Post-load Check**: After loading, use `search_ontology_concepts` or `list_model_classes` against the loaded database to confirm expected concepts are present.

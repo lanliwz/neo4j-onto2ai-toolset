@@ -59,9 +59,9 @@ When generating Pydantic classes using the `generate_schema_code` tool:
     - **Usage**: Reference the Enum directly in parent classes (e.g., `MonetaryAmount.has_currency: Currency`).
 6. **Artifact Regeneration**: Prefer a checked-in deterministic package generator when available. For entitlement, run `venv/bin/python scripts/regenerate_entitlement_artifacts.py --database stagingdb`; otherwise regenerate transient review artifacts and promote only reviewed output into the relevant domain package.
 
-## Modeller Customization
-When extending the Modeller's model support:
-- **Config First**: Model lists and defaults should come from `onto2ai_modeller/config.yaml` so deployment can change them without code edits.
+## Modeler Customization
+When extending the Modeler's model support:
+- **Config First**: Model lists and defaults should come from `onto2ai_modeler/config.yaml` so deployment can change them without code edits.
 - **Backend Status**: Keep `/api/llm-status` and config parsing aligned with configured `available_models` and `default_model`.
 - **Frontend Labeling**: Keep the LLM selector readable without hard-coding model availability.
 - **LLM Errors**: Return meaningful user-facing errors for quota, missing key, unsupported model, and provider failures. `/api/chat` may return HTTP 200 even when the LLM call failed, so inspect the response body during troubleshooting.

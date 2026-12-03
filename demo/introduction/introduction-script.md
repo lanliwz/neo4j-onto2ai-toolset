@@ -74,9 +74,9 @@ At this stage, the goal is not to build the application model yet. The goal is t
 
 ### 2. Explore And Select The Domain Subset
 
-Next, use Onto2AI Modeller and the shared Onto2AI MCP tools to search the source ontology.
+Next, use Onto2AI Modeler and the shared Onto2AI MCP tools to search the source ontology.
 
-A modeller can search for concepts like account, parcel, entitlement, policy, address, location, organization, or any domain concept relevant to the project. They can preview neighborhoods, inspect relationships, and understand how a concept is defined by the standard.
+A modeler can search for concepts like account, parcel, entitlement, policy, address, location, organization, or any domain concept relevant to the project. They can preview neighborhoods, inspect relationships, and understand how a concept is defined by the standard.
 
 From there, the team collects extraction seeds.
 
@@ -122,9 +122,9 @@ This lets the enterprise publish the domain model as a standard.
 
 Application teams can consume the package without copying the whole Onto2AI toolset. Governance teams can version the ontology. Data and AI teams can test their implementation against the same semantic source of truth.
 
-## How Modeller Fits In
+## How Modeler Fits In
 
-Onto2AI Modeller is the visual studio for this workflow.
+Onto2AI Modeler is the visual studio for this workflow.
 
 The Source Ontology view helps users search, inspect, and select concepts from industry or enterprise ontologies.
 
@@ -160,7 +160,7 @@ Start with an industry ontology.
 
 Extract the subset that matters.
 
-Review and tune it in Onto2AI Modeller.
+Review and tune it in Onto2AI Modeler.
 
 Prototype implementation artifacts.
 

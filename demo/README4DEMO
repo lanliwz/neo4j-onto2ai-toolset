@@ -73,7 +73,7 @@ in the isolated `northstar-demo` database.
 
 Durable inputs:
 - `demo/custodian_wealth/custodian-wealth-script.md`
-- `demo/custodian_wealth/assets/modeller/*.png` - verified Modeller UI states used by the walkthrough.
+- `demo/custodian_wealth/assets/modeler/*.png` - verified Modeler UI states used by the walkthrough.
 - `demo/custodian_wealth/generate_custodian_wealth_video.py`
 - `demo/custodian_wealth/render_custodian_wealth_deck.mjs`
 
