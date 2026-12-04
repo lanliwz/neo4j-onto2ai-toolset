@@ -100,7 +100,7 @@
   "slides": [
     {
       "id": "custodian_wealth_01",
-      "title": "Use Onto2AI Modeller",
+      "title": "Use Onto2AI Modeler",
       "subtitle": "A hands-on fictional custodian client walkthrough",
       "bullets": [
         "Start from trusted FIBO semantics.",
@@ -201,7 +201,7 @@
     {
       "id": "custodian_wealth_11",
       "title": "Validate with Native Query",
-      "subtitle": "Read-only evidence inside Modeller",
+      "subtitle": "Read-only evidence inside Modeler",
       "bullets": [
         "Enter a read-only Cypher query.",
         "Select Run Query.",

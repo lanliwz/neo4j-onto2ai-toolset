@@ -1,6 +1,6 @@
 # Onto2AI Toolset
 
-![Onto2AI Engineer Frontpage](./docs/assets/frontpage.svg)
+![Onto2AI Modeler Frontpage](./docs/assets/frontpage.svg)
 
 Onto2AI Toolset is a generic toolkit for turning ontology knowledge into validated, implementation-ready application code models. It uses Neo4j, MCP, and AI-assisted workflows as supporting technologies for loading, exploring, extracting, shaping, and packaging ontology-driven schemas.
 
@@ -133,6 +133,9 @@ This toolset is especially useful when you want to:
 - let an AI engineer use MCP tools and graph-backed storage as an ontology workbench rather than treating an ontology as static RDF files
 
 ## Onto2AI Modeler
+
+<img src="./onto2ai_modeler/static/assets/onto2ai-modeler-logo.png" alt="Onto2AI Modeler logo" width="360">
+
 Onto2AI Modeler is the branded web studio for adapting industry ontologies into enterprise-ready target ontologies and application code models. It is a core part of Onto2AI Toolset and is designed for the workflow where a data or AI engineer starts from a trusted source ontology such as FIBO, extracts a focused subset, tunes it for an enterprise domain, validates it, prototypes generated artifacts, and prepares it for publication.
 
 The Modeler UI is organized around four working surfaces:

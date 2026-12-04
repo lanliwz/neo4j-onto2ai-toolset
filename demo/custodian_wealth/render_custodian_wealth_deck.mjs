@@ -62,13 +62,23 @@ function line(slide, x, y, width, color = C.line, height = 3) {
   return rect(slide, { left: x, top: y, width, height }, color);
 }
 
-function chrome(slide, index, total, label) {
+function addModelerLogo(slide, logo, left, top, width) {
+  const height = width / 3;
+  rect(slide, { left, top, width, height }, "#F8FAFC", "none", 5);
+  slide.images.add({
+    blob: logo,
+    contentType: "image/png",
+    alt: "Onto2AI Modeler",
+    fit: "contain",
+    position: { left: left + 4, top: top + 2, width: width - 8, height: height - 4 },
+  });
+}
+
+function chrome(slide, index, total, label, logo) {
   slide.background.fill = C.night;
   rect(slide, { left: 0, top: 0, width: W, height: 10 }, C.cyan);
   rect(slide, { left: 0, top: H - 8, width: W, height: 8 }, C.orange);
-  text(slide, "Onto2AI Modeler", { left: 54, top: 666, width: 280, height: 26 }, {
-    fontSize: 16, bold: true, color: C.cyan,
-  });
+  addModelerLogo(slide, logo, 54, 660, 108);
   text(slide, label, { left: 430, top: 666, width: 420, height: 24 }, {
     fontSize: 14, color: C.muted, alignment: "center",
   });
@@ -302,6 +312,7 @@ async function main() {
 
   const source = JSON.parse(await fs.readFile(MANIFEST, "utf8"));
   const imageBytes = await fs.readFile(REF_IMAGE);
+  const logo = await fs.readFile(path.join(ROOT, "onto2ai_modeler", "static", "assets", "onto2ai-modeler-logo.png"));
   const modelerScenes = new Map([
     [2, "01-source-account-preview.png"],
     [3, "01-source-account-preview.png"],
@@ -331,7 +342,7 @@ async function main() {
       });
       rect(slide, { left: 0, top: 0, width: W, height: H }, index === 0 ? "#030816/64" : "#030816/74");
       rect(slide, { left: 0, top: 0, width: 720, height: H }, "#050A16/72");
-      text(slide, index === 0 ? "ONTO2AI MODELER DEMO" : "PUBLICATION PATH", { left: 70, top: 72, width: 470, height: 28 }, { fontSize: 15, bold: true, color: C.cyan });
+      addModelerLogo(slide, logo, 70, 60, 158);
       text(slide, slideData.title, { left: 70, top: 126, width: 690, height: 150 }, { fontSize: index === 0 ? 50 : 44, bold: true });
       text(slide, slideData.subtitle || "", { left: 74, top: 304, width: 590, height: 62 }, { fontSize: 22, color: C.muted });
       rect(slide, { left: 72, top: 526, width: 520, height: 70 }, "#0B1B2F/90", C.cyan, 7);
@@ -341,18 +352,25 @@ async function main() {
 
     const modelerImage = modelerImages.get(index);
     if (modelerImage) {
+      slide.background.fill = C.night;
       slide.images.add({
         blob: modelerImage,
         contentType: "image/png",
         alt: `Onto2AI Modeler - ${slideData.title}`,
         fit: "cover",
-        position: { left: 0, top: 0, width: W, height: H },
+        position: { left: 0, top: index === 7 ? -26 : 0, width: W, height: H },
       });
+      if (index !== 6 && index !== 7) {
+        // Cover the legacy wordmark inside the captured application header.
+        rect(slide, { left: 12, top: 20, width: 236, height: 82 }, "#191928");
+        addModelerLogo(slide, logo, 24, 27, 202);
+      }
       if (index >= 5 && index <= 7) {
         rect(slide, { left: 0, top: 680, width: W, height: 40 }, "#050A16/92");
         text(slide, `STEP ${String(index + 1).padStart(2, "0")}  •  ${slideData.title}`, { left: 44, top: 688, width: 1192, height: 22 }, {
           fontSize: 15, bold: true, color: C.text,
         });
+        if (index === 6 || index === 7) addModelerLogo(slide, logo, 1152, 686, 84);
         return;
       }
       rect(slide, { left: 0, top: 590, width: W, height: 130 }, "#050A16/92");
@@ -365,7 +383,7 @@ async function main() {
       return;
     }
 
-    chrome(slide, index, total, slideData.subtitle || "Custodian wealth-management workflow");
+    chrome(slide, index, total, slideData.subtitle || "Custodian wealth-management workflow", logo);
     header(slide, slideData.title, slideData.subtitle, ["Challenge", "Source Ontology", "Ontology View", "Extraction", "Target Ontology", "UML Schema", "Application Schema", "Design Loop", "Semantic Interaction", "Finalization"][index - 1]);
 
     if (index === 1) {
