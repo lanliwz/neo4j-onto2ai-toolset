@@ -743,9 +743,63 @@ async function onNodeDoubleClick(node) {
     }
 }
 
-/**
- * Display node properties in the right panel
- */
+function renderPropertyValue(value) {
+    const text = String(value);
+    const escapedText = escapeHtml(text);
+    if (typeof value !== 'string' || !/^https?:\/\/[^/?#]/i.test(text) || /[\s\\\u0000-\u001f\u007f]/.test(text)) {
+        return escapedText;
+    }
+
+    let url;
+    try {
+        url = new URL(text);
+    } catch {
+        return escapedText;
+    }
+    if (url.username || url.password) return escapedText;
+    return `<span data-property-url="${escapeHtml(url.href)}">${escapedText}</span>`;
+}
+
+async function verifyPropertyLink(value) {
+    const url = value.dataset.propertyUrl;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    const options = {
+        method: 'HEAD',
+        mode: 'cors',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        signal: controller.signal
+    };
+
+    try {
+        let response = await fetch(url, options);
+        if (response.status === 405 || response.status === 501) {
+            response = await fetch(url, { ...options, method: 'GET' });
+            if (response.body) void response.body.cancel().catch(() => {});
+        }
+        if (!response.ok || !value.isConnected) return;
+
+        const link = document.createElement('a');
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = value.textContent;
+        value.replaceWith(link);
+    } catch {
+        // Network errors, timeouts, and CORS failures leave the IRI as text.
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
+function renderPropertiesPanel(container, html) {
+    container.innerHTML = html;
+    for (const value of container.querySelectorAll('[data-property-url]')) {
+        void verifyPropertyLink(value);
+    }
+}
+
 function renderProvenanceProperties(props) {
     const fields = [
         ['definedIn', 'Defined in'],
@@ -765,7 +819,7 @@ function renderProvenanceProperties(props) {
             <div class="property-item">
                 <div class="property-label">${label}</div>
                 <div class="property-value provenance-documents">
-                    ${values.map(value => `<div>${escapeHtml(String(value))}</div>`).join('')}
+                    ${values.map(value => `<div>${renderPropertyValue(value)}</div>`).join('')}
                 </div>
             </div>
         `;
@@ -780,6 +834,9 @@ function renderProvenanceProperties(props) {
     `;
 }
 
+/**
+ * Display node properties in the right panel
+ */
 function showNodeProperties(data) {
     const container = document.getElementById('properties-content');
     const props = data.properties || {};
@@ -801,7 +858,7 @@ function showNodeProperties(data) {
             <div class="property-item">
                 <div class="property-label">URI</div>
                 <div class="property-value">
-                    ${escapeHtml(data.uri)}
+                    ${renderPropertyValue(data.uri)}
                 </div>
             </div>
         `;
@@ -826,7 +883,7 @@ function showNodeProperties(data) {
         dynamicFieldsHtml += `
             <div class="property-item">
                 <div class="property-label">${escapeHtml(key)}</div>
-                <div class="property-value">${escapeHtml(String(value))}</div>
+                <div class="property-value">${renderPropertyValue(value)}</div>
             </div>
         `;
     }
@@ -841,7 +898,7 @@ function showNodeProperties(data) {
     }
 
     html += `</div>`;
-    container.innerHTML = html;
+    renderPropertiesPanel(container, html);
 }
 
 /**
@@ -871,7 +928,7 @@ function showLinkProperties(data) {
             <div class="property-item">
                 <div class="property-label">URI</div>
                 <div class="property-value">
-                    ${escapeHtml(data.uri)}
+                    ${renderPropertyValue(data.uri)}
                 </div>
             </div>
         `;
@@ -926,7 +983,7 @@ function showLinkProperties(data) {
         dynamicFieldsHtml += `
             <div class="property-item">
                 <div class="property-label">${escapeHtml(key)}</div>
-                <div class="property-value">${escapeHtml(String(value))}</div>
+                <div class="property-value">${renderPropertyValue(value)}</div>
             </div>
         `;
     }
@@ -941,7 +998,7 @@ function showLinkProperties(data) {
     }
 
     html += `</div>`;
-    container.innerHTML = html;
+    renderPropertiesPanel(container, html);
 }
 
 /**
