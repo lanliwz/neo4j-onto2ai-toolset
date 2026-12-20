@@ -28,6 +28,7 @@ def parse_args() -> argparse.Namespace:
         help="Pass through to ontology verification.",
     )
     parser.add_argument("--domain", action="append", choices=["entitlement", "parcel"])
+    parser.add_argument("--schema-database", default="stagingdb", help="Model database for live schema checks.")
     parser.add_argument("--live", action="store_true", help="Run live stagingdb and isolated dataset checks.")
     parser.add_argument(
         "--package",
@@ -64,7 +65,7 @@ def main() -> int:
         flow[1][1].append("--skip-xmllint")
 
     if live:
-        flow[3][1].append("--live")
+        flow[3][1].extend(["--live", "--database", args.schema_database])
         flow[5][1].append("--live")
 
     if args.profile == "release":

@@ -4,7 +4,7 @@
 
 Onto2AI Toolset is a generic toolkit for turning ontology knowledge into validated, implementation-ready application code models. It uses Neo4j, MCP, and AI-assisted workflows as supporting technologies for loading, exploring, extracting, shaping, and packaging ontology-driven schemas.
 
-Current release: `v1.1.0`, the MCP-aligned domain adaptation baseline.
+Current release: `v1.2.0`.
 
 This repository is the toolset itself. Field-specific ontologies and models such as entitlement or parcel are examples of outputs that can be produced with the toolset, not the core product definition.
 
@@ -122,7 +122,7 @@ See: [docs/harness/modes.md](./docs/harness/modes.md)
 Checklist: [docs/harness/checklists.md](./docs/harness/checklists.md)
 Preflight: `python scripts/harness_preflight.py <ontology|schema|dataset|release>`
 
-`verify` performs portable repository checks. Add `--live` to validate selected domains against `stagingdb` and execute their smoke tests in isolated disposable databases. `release` always performs those live gates and builds the selected package.
+`verify` performs portable repository checks. Add `--live` to validate selected domains against `stagingdb` (or a populated model database selected with `--schema-database`) and execute their smoke tests in isolated disposable databases. `release` always performs those live gates and builds the selected package.
 
 ## Typical Uses
 This toolset is especially useful when you want to:
@@ -281,7 +281,7 @@ python -m build
 
 ls -la dist/
 
-python -m pip install --force-reinstall --no-deps dist/onto2ai_engineer-1.1.0-py3-none-any.whl
+python -m pip install --force-reinstall --no-deps dist/onto2ai_engineer-1.2.0-py3-none-any.whl
 ```
 
 Build domain packages independently from their package directories:
@@ -351,6 +351,7 @@ See: [demo/README4DEMO](./demo/README4DEMO)
 - Config Contract: [docs/configuration.md](./docs/configuration.md)
 - Interface Contract: [docs/interface-contract.md](./docs/interface-contract.md)
 - Milestone Plan: [docs/milestones/onto2ai-engineer-only.md](./docs/milestones/onto2ai-engineer-only.md)
+- Release Notes: [docs/release-notes-v1.2.0.md](./docs/release-notes-v1.2.0.md)
 - Release Notes: [docs/release-notes-v1.1.0.md](./docs/release-notes-v1.1.0.md)
 - Release Notes: [docs/release-notes-v1.0.0.md](./docs/release-notes-v1.0.0.md)
 - Release Notes: [docs/release-notes-v0.4.0.md](./docs/release-notes-v0.4.0.md)

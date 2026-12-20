@@ -31,7 +31,7 @@ class HarnessConfigurationTests(unittest.TestCase):
         self.assertEqual(check_dataset_boundary(), len(DOMAINS))
 
     def test_release_versions_are_aligned(self):
-        self.assertEqual(core_version(), "1.1.0")
+        self.assertEqual(core_version(), "1.2.0")
         for name in ("entitlement", "parcel"):
             with self.subTest(package=name):
                 self.assertRegex(domain_version(RELEASES[name]), r"^\d+\.\d+\.\d+$")

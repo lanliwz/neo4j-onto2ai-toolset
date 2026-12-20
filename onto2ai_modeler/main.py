@@ -17,7 +17,7 @@ from onto2ai_modeler.api.schemas import router as schemas_router
 app = FastAPI(
     title="Onto2AI Modeler",
     description="Web application to review and enhance ontology schemas",
-    version="1.1.0"
+    version="1.2.0"
 )
 
 # CORS middleware for development

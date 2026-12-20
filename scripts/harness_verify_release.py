@@ -115,6 +115,14 @@ def inspect_distribution(spec: ReleaseSpec, wheel: Path, sdist: Path) -> None:
     with tarfile.open(sdist) as archive:
         sdist_names = archive.getnames()
     if spec.name == "core":
+        for asset in (
+            "onto2ai_modeler/static/openai-model-catalog.json",
+            "onto2ai_modeler/static/assets/onto2ai-modeler-logo.png",
+            "neo4j_onto2ai_toolset/application_materialization.yaml",
+            "onto2ai_modeller/main.py",
+        ):
+            require(asset in wheel_names, f"Core wheel lacks {asset}")
+            require(any(name.endswith("/" + asset) for name in sdist_names), f"Core sdist lacks {asset}")
         for prefix in ("onto2ai_entitlement/", "onto2ai_parcel/"):
             require(not any(name.startswith(prefix) for name in wheel_names), f"Core wheel contains {prefix}")
             require(not any(f"/{prefix}" in name for name in sdist_names), f"Core sdist contains {prefix}")

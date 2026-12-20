@@ -5,13 +5,14 @@ from setuptools import find_packages, setup
 
 PACKAGES = find_packages(exclude=["onto2ai_entitlement*", "onto2ai_parcel*"]) + [
     "onto2ai_modeler.static",
+    "onto2ai_modeler.static.assets",
     "onto2ai_modeler.static.css",
     "onto2ai_modeler.static.js",
 ]
 
 setup(
     name="onto2ai-engineer",
-    version="1.1.0",
+    version="1.2.0",
     packages=PACKAGES,
     install_requires=[
         "fastapi",
@@ -44,6 +45,7 @@ setup(
         "console_scripts": [
             "onto2ai-client=neo4j_onto2ai_toolset.onto2ai_client:cli_main",
             "onto2ai-mcp=neo4j_onto2ai_toolset.onto2ai_mcp:cli_main",
+            "onto2ai-modeller=onto2ai_modeler.main:cli_main",
             "onto2ai-modeler=onto2ai_modeler.main:cli_main",
         ],
     },

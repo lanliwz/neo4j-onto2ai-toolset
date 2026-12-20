@@ -104,7 +104,7 @@ def main() -> int:
         )
         print("Harness schema verification passed." if args.live else "Harness schema artifact checks completed; stagingdb was not queried.")
         print(f"domains: {', '.join(spec.name for spec in specs)}")
-        print(f"stagingdb: {'verified' if args.live else 'not requested'}")
+        print(f"{args.database}: {'verified' if args.live else 'not requested'}")
         return 0
     except Exception as exc:
         append_harness_log(script="harness_verify_schema.py", mode="schema", status="failed", error=str(exc))
